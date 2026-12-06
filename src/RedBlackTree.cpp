@@ -22,15 +22,10 @@
  * creating a cycle. The depth and black height of the nil node are set to -1. The max and min depth are set to SHORT_MIN and SHORT_MAX respectively.
  */
 Node *Node::nil = [] {
-  Node *n = new Node(-1);
-  n->color = BLACK;
+  Node *n = new Node(-1, -1, nullptr, nullptr, -1, true);
   n->left = n->right = n;
-  n->isExternal = true;
-  n->depth = -1;
   n->minDepth = SHORT_MAX;
   n->maxDepth = SHORT_MIN;
-  n->blackHeight = -1;
-
   return n;
 }();     // Initialize the nil node.
 
@@ -47,16 +42,13 @@ Node *moveRedLeft(Node *h);
 Node *moveRedRight(Node *h);
 Node *cleanUp(Node *h);
 
-/* NewNode. */
+/* NewInnerNode. */
 
-Node *newNode(int key, int depth) {
-  Node *x = new Node(key);
-  x->left = x->right = Node::nil;
-  x->isExternal = false;
-  x->blackHeight = 0;
-  x->depth = x->minDepth = x->maxDepth = depth;
-  return x;
-}
+Node *newInnerNode(int key, int depth, Node *left, Node *right) { return new Node(key, depth, left, right, 0, false); }
+
+/* NewExternalNode. */
+
+Node *newExternalNode(int key, int depth, Node *left, Node *right) { return new Node(key, depth, left, right, -1, true); }
 
 /* Search. */
 
@@ -95,7 +87,7 @@ Node *search(Node *h, int key) { return searchRec(h, key); }
  *
  * @note Time Complexity: O(log(N)), where N is the number of nodes in the subtree.
  */
-std::pair<Node *, Node*> parentSearchRec(Node *h, int key, Node *parent = Node::nil) {
+std::pair<Node *, Node *> parentSearchRec(Node *h, int key, Node *parent = Node::nil) {
   COUNT_NODE_ACCESS(h);
   if (h->isExternal || h->key == key)
     return {parent, h};
@@ -105,7 +97,7 @@ std::pair<Node *, Node*> parentSearchRec(Node *h, int key, Node *parent = Node::
     return parentSearchRec(h->right, key, h);
 }
 
-std::pair<Node *, Node*> parentSearch(Node *h, int key) { return parentSearchRec(h, key); }
+std::pair<Node *, Node *> parentSearch(Node *h, int key) { return parentSearchRec(h, key); }
 
 /* Insert. */
 
@@ -123,7 +115,7 @@ std::pair<Node *, Node*> parentSearch(Node *h, int key) { return parentSearchRec
 Node *insertRec(Node *h, int key) {
   COUNT_NODE_ACCESS(h);
   if (h->isExternal)
-    return newNode(key);
+    return newInnerNode(key);
   if (key < h->key)
     h->left = insertRec(h->left, key);
   else if (key > h->key)
@@ -163,7 +155,7 @@ Node *joinRec(Node *leftTree, Node *x, Node *rightTree) {
   }
   if (leftTree->blackHeight < rightTree->blackHeight) {
     COUNT_NODE_ACCESS(rightTree);
-    rightTree->left = joinRec(leftTree, x, rightTree->left); 
+    rightTree->left = joinRec(leftTree, x, rightTree->left);
     return balance(rightTree);
   }
   COUNT_NODE_ACCESS(x);

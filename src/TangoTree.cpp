@@ -7,7 +7,7 @@
  * preferred paths based on the structure of the reference tree. This implementation is designed to be clear and correct, with each preferred path stored in a
  * red-black auxiliary tree.
  *
- * @version 2.1
+ * @version 2.2
  * @date 2026-03-22
  * @copyright Copyright (c) 2026
  */
@@ -15,7 +15,6 @@
 // includes.
 #include "TangoTree.h"
 #include "RedBlackTree.h"
-#include <cassert>
 #include <iostream>
 
 void showRec(Node *root, int indent = 0);
@@ -55,15 +54,7 @@ Node *buildTango(int l, int r, int depth = 0) {
 
   Node *left = buildTango(l, m - 1, depth + 1);
   Node *right = buildTango(m + 1, r, depth + 1);
-  Node *middle = newNode(m, depth);
-  middle->left = left;
-  middle->right = right;
-  middle->color = BLACK;
-  middle->depth = depth;
-  middle->minDepth = depth;
-  middle->maxDepth = depth;
-  middle->isExternal = true;
-  middle->blackHeight = -1;
+  Node *middle = newExternalNode(m, depth, left, right);
   return middle;
 }
 
@@ -127,12 +118,11 @@ Node *cut(Node *root, int depth) {
 
   Node *tl = Node::nil;
   Node *xl = Node::nil;
-  Node *taux = root;
+  Node *tm = root;
 
   if (pred > -1)
-    std::tie(tl, xl, taux) = split(root, pred);
+    std::tie(tl, xl, tm) = split(root, pred);
 
-  Node *tm = taux;
   Node *xr = Node::nil;
   Node *tr = Node::nil;
 
@@ -144,15 +134,13 @@ Node *cut(Node *root, int depth) {
   tm->isExternal = true;
   tm->blackHeight = -1;
 
-  Node *tt = tm;
+  Node *t = tm;
 
   if (xl != Node::nil)
-    tt = join(tl, xl, tm);
-
-  Node *t = tt;
+    t = join(tl, xl, tm);
 
   if (xr != Node::nil)
-    t = join(tt, xr, tr);
+    t = join(t, xr, tr);
 
   return t;
 }
@@ -198,14 +186,12 @@ Node *paste(Node *root, Node *q, Node *p) {
  * @note Precondition: q must be an external node directly below the root preferred path.
  * @note Time Complexity: O(log(N)), where N is the number of nodes in the tree.
  */
-Node *tango(Node *root, Node *q, Node* p) {
+Node *tango(Node *root, Node *q, Node *p) {
   if (root->maxDepth >= q->minDepth) {
-    root = cut(root, q->minDepth);     // Remove all the keys that are not in the preferred path anymore.
-    auto [pp, qq] = parentSearch(root, q->key); // Find the last node seen in the root preferred path before reaching q and q.
-    q = qq; 
-    p = pp; 
+    root = cut(root, q->minDepth);                   // Remove all the keys that are not in the preferred path anymore.
+    std::tie(p, q) = parentSearch(root, q->key);     // Find the last node seen in the root preferred path before reaching q and q.
   }
-  root = paste(root, q, p);                // Insert the new keys into the root preferred path.
+  root = paste(root, q, p);     // Insert the new keys into the root preferred path.
   return root;
 }
 
@@ -258,13 +244,12 @@ Node *searchRecTango(Node *h, int key) {
     return h;
 
   h->isExternal = false;
-  update(h);     // h may have been an external root (blackHeight == -1), so recompute its fields.
+  update(h);     // recompute fields.
 
-  Node *q = ::search(h, key);
+  auto [p, q] = parentSearch(h, key);
   if (q == Node::nil || !q->isExternal)     // Key found in h's auxiliary tree, or not in the tree at all.
     return h;
 
-  auto [p, qq] = parentSearch(h, key);
   bool isLeft = p->left == q;
 
   q = searchRecTango(q, key);

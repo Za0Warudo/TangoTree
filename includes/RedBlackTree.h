@@ -10,19 +10,20 @@
  * requirements of the tango tree, some operations may have been omitted, while others were adapted to improve functional compatibility. This
  * implementation includes the following operations:
  *
- *  - newNode: Creates a red node with the given key and reference tree depth, and nil children. O(1).
- *  - search: Returns the node with the given key, or an external node if the key is not in the tree. O(log N).
- *  - parentSearch: Returns the parent of the node with the given key. The result is an external node if the tree is empty or the key is at the root. O(log N).
- *  - insert: Inserts a key, ignoring duplicates, and returns the new tree root. O(log N).
- *  - join: Merges a left tree, a middle node, and a right tree, given left keys < node key < right keys. O(|h1 - h2|), with h1 and h2 the tree heights.
- *  - split: Splits a tree around a key that must exist, returning the tree of smaller keys, the node with the key, and the tree of greater keys. O(log N).
- *  - deleteMin: Removes the node with the smallest key from a non-empty tree, returning the removed node and the new root. O(log N).
- *  - deleteMax: Removes the node with the largest key from a non-empty tree, returning the removed node and the new root. O(log N).
- *  - min: Returns the node with the smallest key in a non-empty subtree. O(log N).
- *  - max: Returns the node with the largest key in a non-empty subtree. O(log N).
- *  - keys: Returns all the keys of a subtree in ascending order. O(N).
- *  - print: Prints a tree sideways to standard output, with the right subtree on top and four spaces of indentation per level. O(N).
- *  - update: Recomputes a node's blackHeight, minDepth, and maxDepth from its children. O(1).
+ *  - newInnerNode: Creates a new internal node. [O(1)]
+ *  - newExternalNode: Creates a new external node. [O(1)]
+ *  - search: Returns the node with the given key, or an external node if the key is not in the tree. [O(log N)]
+ *  - parentSearch: Returns the parent of the node with the given key. The result is an external node if the tree is empty or the key is at the root. [O(log N)]
+ *  - insert: Inserts a key, ignoring duplicates, and returns the new tree root. [O(log N)]
+ *  - join: Merges a left tree, a middle node, and a right tree, given left keys < node key < right keys. [O(|h1 - h2|), with h1 and h2 the tree heights]
+ *  - split: Splits a tree around a key that must exist, returning the tree of smaller keys, the node with the key, and the tree of greater keys. [O(log N)]
+ *  - deleteMin: Removes the node with the smallest key from a non-empty tree, returning the removed node and the new root. [O(log N)]
+ *  - deleteMax: Removes the node with the largest key from a non-empty tree, returning the removed node and the new root. [O(log N)]
+ *  - min: Returns the node with the smallest key in a non-empty subtree. [O(log N)]
+ *  - max: Returns the node with the largest key in a non-empty subtree. [O(log N)]
+ *  - keys: Returns all the keys of a subtree in ascending order. [O(N)]
+ *  - print: Prints a tree sideways to standard output, with the right subtree on top and four spaces of indentation per level. [O(N)]
+ *  - update: Recomputes a node's blackHeight, minDepth, and maxDepth from its children. [O(1)]
  *
  * The main reference source of this implementation is the red-black tree model by Sedgewick and Wayne, but this version prioritizes clarity and
  * correctness over raw performance optimization.
@@ -89,23 +90,36 @@ struct Node {
   static Node *nil;     // Static pointer to the nil node, shared among all node instances.
 
   // Constructor.
-  Node(int k) : key(k), left(nullptr), right(nullptr), color(RED), blackHeight(0), depth(0), minDepth(0), maxDepth(0), isExternal(false) {}
+
+  Node(int k, int d, Node *l, Node *r, int bh, bool ext)
+      : key(k), left(l), right(r), color(ext ? BLACK : RED), blackHeight(bh), depth(d), minDepth(d), maxDepth(d), isExternal(ext) {}
 };
 
 // Red-black tree methods. //
 
 /**
- * @brief Creates a new node with the given key and depth.
+ * @brief Creates a new inner node.
  *
  * @param key The new node key value.
  * @param depth The node depth (used in the tango tree construction).
+ * @param left The node left pointer.
+ * @param right The node right pointer.
  * @return A pointer to the newly created node.
- *
- * @note The new node is initialized with the following default values for its fields: The left and right children are set to the nil node, the color is set to
- * RED, the black height is set to 0, the isExternal flag is set to false, and the minDepth and maxDepth are set to the given depth.
  * @note Time Complexity: O(1).
  */
-Node *newNode(int key, int depth = 0);
+Node *newInnerNode(int key, int depth = 0, Node *left = Node::nil, Node *right = Node::nil);
+
+/**
+ * @brief Creates a new external node.
+ *
+ * @param key The new node key value.
+ * @param depth The node depth (used in the tango tree construction).
+ * @param left The node left pointer.
+ * @param right The node right pointer.
+ * @return A pointer to the newly created node.
+ * @note Time Complexity: O(1).
+ */
+Node *newExternalNode(int key, int depth = 0, Node *left = Node::nil, Node *right = Node::nil);
 
 /**
  * @brief Searches for a node with a given key in the red-black tree. If the node is found, returns a pointer to the node. Otherwise, returns a pointer to an
@@ -129,7 +143,7 @@ Node *search(Node *root, int key);
  * @note The parent is an external node, if and only if the tree is empty or the key is at the tree root.
  * @note Time Complexity: O(log(N)), where N is the number of nodes in the tree.
  */
-std::pair<Node *, Node*> parentSearch(Node *root, int key);
+std::pair<Node *, Node *> parentSearch(Node *root, int key);
 
 /**
  * @brief Inserts a key into the given red-black tree.

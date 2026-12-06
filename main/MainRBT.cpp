@@ -66,7 +66,7 @@ int main() {
       // Contains.
       std::cin >> id >> val;
       Node *tree = (trees.count(id) > 0) ? trees[id] : Node::nil;
-      bool found = (search(tree, val)!= Node::nil);
+      bool found = (search(tree, val) != Node::nil);
       std::cout << (found ? "True" : "False") << std::endl;
       break;
     }
@@ -100,7 +100,7 @@ int main() {
       std::cin >> id1 >> key >> id2;
       Node *t1 = (trees.count(id1) > 0) ? trees[id1] : Node::nil;
       Node *t2 = (trees.count(id2) > 0) ? trees[id2] : Node::nil;
-      Node *separator = newNode(key);
+      Node *separator = newInnerNode(key);
       Node *result = join(t1, separator, t2);
       trees[id1] = result;        // Store result in first tree's ID.
       trees[id2] = Node::nil;     // Clear second tree's ID.

@@ -22,7 +22,6 @@
  *  - min: Returns the node with the smallest key in a non-empty subtree. [O(log N)]
  *  - max: Returns the node with the largest key in a non-empty subtree. [O(log N)]
  *  - keys: Returns all the keys of a subtree in ascending order. [O(N)]
- *  - print: Prints a tree sideways to standard output, with the right subtree on top and four spaces of indentation per level. [O(N)]
  *  - update: Recomputes a node's blackHeight, minDepth, and maxDepth from its children. [O(1)]
  *
  * The main reference source of this implementation is the red-black tree model by Sedgewick and Wayne, but this version prioritizes clarity and
@@ -237,15 +236,6 @@ Node *max(Node *root);
  * @note Time Complexity: O(N), where N is the number of nodes in the subtree.
  */
 std::vector<int> keys(Node *root);
-
-/**
- * @brief Prints the given red-black tree.
- *
- * @param root The tree root node.
- *
- * @note Time Complexity: O(N), where N is the number of nodes in the tree.
- */
-void print(Node *root);
 
 /**
  * @brief Updates the given node fields based on its children.

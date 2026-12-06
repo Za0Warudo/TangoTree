@@ -39,7 +39,6 @@ Before building the project, ensure you have the following installed:
 |---|---|
 | `includes/` | The headers of the red-black tree (`RedBlackTree.h`) and the Tango Tree (`TangoTree.h`). |
 | `src/` | Their implementations, built as the `RedBlackTree` and `TangoTree` libraries. |
-| `main/` | Two interactive programs: `MainTT` for the Tango Tree and `MainRBT` for the red-black tree. |
 | `tests/unit/` | The GoogleTest unit tests, and the shared `Checkers.h` and `Helpers.h`. |
 | `tests/analysis/` | The performance comparison: the benchmark, a splay tree used as a baseline, the comparison script. |
 
@@ -86,51 +85,27 @@ cmake --build build --target TangoTreeTest
 ./build/tests/TangoTreeTest
 ```
 
-### How to use it
+### Using the libraries
 
-The build creates two interactive programs in `build/main`. Both read from the standard input, so you can type the commands or redirect a file.
+The project provides the implementations as two CMake libraries: `RedBlackTree` and `TangoTree`. Link an executable to the library you need, and include the corresponding public header:
 
-**Tango Tree (`MainTT`).** The first number is n: the program builds a Tango Tree with the keys 1 to n and prints it. Every following number is a key to search for, and the program answers `True` or `False`:
-
-```bash
-printf '15\n4\n10\n2\n9\n16\n' | ./build/main/MainTT
+```cpp
+#include "RedBlackTree.h"
 ```
 
-The tree is printed sideways, with the right subtree on top. Each node is shown as `(key, E or I, black height, color)`, where `E` marks the root of an auxiliary tree and `I` an internal node. Then the program answers the five searches:
+or:
 
-```
-True
-True
-True
-True
-False
+```cpp
+#include "TangoTree.h"
 ```
 
-**Red-black tree (`MainRBT`).** The program keeps several red-black trees, each identified by a number, and reads one operation per line:
-
-| Operation | Format | Effect |
-|---|---|---|
-| Build | `0 <id> <l> <r>` | Inserts the keys from l to r, both included, into tree id. |
-| Insert | `1 <id> <k>` | Inserts the key k into tree id. |
-| Search | `2 <id> <k>` | Prints `True` if tree id contains k, and `False` otherwise. |
-| Delete minimum | `3 <id>` | Removes the smallest key of tree id. |
-| Delete maximum | `4 <id>` | Removes the largest key of tree id. |
-| Join | `5 <id1> <k> <id2>` | Joins tree id1, a new node with key k, and tree id2 into tree id1, and empties tree id2. All keys of id1 must be smaller than k, and all keys of id2 greater. |
-| Split | `6 <id> <k>` | Splits tree id around the key k, which must be in it, prints the three parts, and empties tree id. |
-| Print | `7 <id>` | Prints tree id sideways, with the right subtree on top. |
-
-For example, this builds a tree with the keys 1 to 7, searches for 4 and 9, inserts 9, and splits the tree around 4:
-
-```bash
-printf '0 1 1 7\n2 1 4\n2 1 9\n1 1 9\n6 1 4\n' | ./build/main/MainRBT
-```
+The Tango Tree library provides construction and search operations for integer keys from 1 to n. The red-black tree library provides insertion, search, deletion, join, split, and traversal operations. Their declarations and behavior are documented in [`includes/RedBlackTree.h`](includes/RedBlackTree.h) and [`includes/TangoTree.h`](includes/TangoTree.h).
 
 ### Known limitations
 
 * The Tango Tree's keys are always the integers from 1 to n. It supports searches, but not insertions or deletions.
-* n must be at least 1. Building a tree with n = 0 changes the shared nil node and breaks every other tree in the program.
 * n must be at most 1,073,741,823 (2^30 - 1), because building the tree computes powers of 2 in an `int`.
-* The trees never free their nodes, so their memory is only released when the program ends.
+* The trees do not automatically free allocated nodes. Applications must manage node memory according to their lifetime requirements.
 
 ## Performance Analysis
 

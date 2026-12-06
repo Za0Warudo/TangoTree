@@ -13,7 +13,6 @@
 
 // includes.
 #include "RedBlackTree.h"
-#include <iostream>
 
 /**
  * @brief Defines the nil node. The nil node is a special node that represents the absence of a child in the red-black tree. It is used as a sentinel pointer.
@@ -113,7 +112,6 @@ std::pair<Node *, Node *> parentSearch(Node *h, int key) { return parentSearchRe
  * @note Time Complexity: O(log(N)), where N is the number of nodes in the subtree.
  */
 Node *insertRec(Node *h, int key) {
-  COUNT_NODE_ACCESS(h);
   if (h->isExternal)
     return newInnerNode(key);
   if (key < h->key)
@@ -326,27 +324,6 @@ std::vector<int> keys(Node *root) {
   keysRec(root, result);
   return result;
 }
-
-/* Print. */
-
-/**
- * @brief Recursively prints the given subtree sideways, with the right subtree on top.
- *
- * @param root The subtree root node.
- * @param indent The indentation of the current node, in spaces.
- * @param step The indentation added at each level, in spaces.
- *
- * @note Time Complexity: O(N), where N is the number of nodes in the subtree.
- */
-void printRec(Node *root, int indent, int step) {
-  if (root != Node::nil) {
-    printRec(root->right, indent + step, step);
-    std::cout << std::string(indent, ' ') << '(' << root->key << ')' << "\n";
-    printRec(root->left, indent + step, step);
-  }
-}
-
-void print(Node *root) { return printRec(root, 0, 4); }
 
 /* Update. */
 

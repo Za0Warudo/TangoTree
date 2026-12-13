@@ -258,7 +258,7 @@ Node *rotateRight(Node *h) {
 }
 
 Node *flipColors(Node *h) {
-  Color c = h->color;
+  bool c = h->color;
   h->color = h->left->color;
   h->left->color = h->right->color = c;
   return h;

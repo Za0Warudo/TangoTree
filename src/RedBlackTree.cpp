@@ -376,7 +376,7 @@ Node *rotateRight(Node *h) {
  * @note Time Complexity: O(1).
  */
 Node *flipColors(Node *h) {
-  Color c = h->color;
+  bool c = h->color;
   h->color = h->left->color;
   h->left->color = h->right->color = c;
   return h;

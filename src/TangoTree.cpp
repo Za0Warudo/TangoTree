@@ -25,6 +25,7 @@ void showRec(Node *root, int indent = 0);
  * @brief Recursively builds a tango tree with the keys in the range [l, r], following the shape of a complete reference tree. If the range is empty, returns
  * the nil node. Otherwise, chooses the middle key that keeps the reference tree complete and builds the left and right subtrees around it.
  *
+ * @param nodes The array that holds the tree's nodes. It must have room for every key of the range, so that adding a node never moves the others.
  * @param l The left bound of the range of keys.
  * @param r The right bound of the range of keys.
  * @param depth The depth, in the reference tree, of the root of this range.
@@ -33,7 +34,7 @@ void showRec(Node *root, int indent = 0);
  * @note Every node is built as a black, external node, so each one starts as its own auxiliary tree.
  * @note Time Complexity: O(N), where N is the number of keys in the range.
  */
-Node *buildTango(int l, int r, int depth = 0) {
+Node *buildTango(std::vector<Node> &nodes, int l, int r, int depth = 0) {
   if (l > r)
     return Node::nil;
 
@@ -52,10 +53,11 @@ Node *buildTango(int l, int r, int depth = 0) {
     m = l + (p / 2) - 1 + s;
   }
 
-  Node *left = buildTango(l, m - 1, depth + 1);
-  Node *right = buildTango(m + 1, r, depth + 1);
-  Node *middle = newExternalNode(m, depth, left, right);
-  return middle;
+  Node *left = buildTango(nodes, l, m - 1, depth + 1);
+  Node *right = buildTango(nodes, m + 1, r, depth + 1);
+  // The same node as newExternalNode(m, depth, left, right), but taken from the tree's array instead of its own allocation.
+  nodes.emplace_back(m, depth, left, right, -1, true);
+  return &nodes.back();
 }
 
 /**
@@ -218,7 +220,8 @@ void showRec(Node *root, int indent) {
 
 /* Constructor. */
 TangoTree::TangoTree(int n) {
-  root = buildTango(1, n);
+  nodes.reserve(n);     // Never grows past n, so the pointers to its nodes stay valid.
+  root = buildTango(nodes, 1, n);
   root->isExternal = false;
   root->blackHeight = 0;
   size = n;
@@ -232,25 +235,26 @@ void TangoTree::show() { showRec(root); }
 
 /**
  * @brief Treats h as an internal auxiliary tree root and, if the key lies in an auxiliary tree below it, first restructures that tree recursively and then
- * tangos it into h. Returns the new root of h's auxiliary tree, still marked internal; the caller decides whether to mark it external again.
+ * tangos it into h. The new root of h's auxiliary tree is still marked internal; the caller decides whether to mark it external again.
  * @param h The subtree root node.
  * @param key The key to search for in the subtree.
- * @return The new subtree root after the search and possible restructuring.
+ * @return The new subtree root after the search and possible restructuring, and the node with the key (the nil node if the key is not in the tree).
  */
-Node *searchRecTango(Node *h, int key) {
+std::pair<Node *, Node *> searchRecTango(Node *h, int key) {
   if (h == Node::nil)
-    return h;
+    return {h, h};
 
   h->isExternal = false;
   update(h);     // recompute fields.
 
   auto [p, q] = parentSearch(h, key);
-  if (q == Node::nil || !q->isExternal)     // Key found in h's auxiliary tree, or not in the tree at all.
-    return h;
+  if (q == Node::nil || !q->isExternal)     // Key found in h's auxiliary tree (q is its node), or not in the tree at all (q is nil).
+    return {h, q};
 
   bool isLeft = p->left == q;
 
-  q = searchRecTango(q, key);
+  auto [subtreeRoot, found] = searchRecTango(q, key);
+  q = subtreeRoot;
 
   q->isExternal = true;
   q->blackHeight = -1;
@@ -260,13 +264,15 @@ Node *searchRecTango(Node *h, int key) {
   else
     p->right = q;
 
-  return tango(h, q, p);
+  // The tangos only relink nodes, never copy them, so found is still the node with the key.
+  return {tango(h, q, p), found};
 }
 
 /* Search. */
 Node *TangoTree::search(int key) {
-  root = searchRecTango(root, key);
-  return ::search(root, key);
+  Node *found;
+  std::tie(root, found) = searchRecTango(root, key);
+  return found;     // No need to search the root auxiliary tree again: the recursion already found the node.
 }
 
 /* Contains. */

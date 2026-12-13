@@ -12,22 +12,26 @@
 #define SHORT_MAX (short)32767      // maximum short number value.
 #define SHORT_MIN (short)-32768     // minimum short number value.
 
-enum Color { RED, BLACK };
+// Node colors. A bool takes 1 byte, against 4 for an enum, which keeps Node at 32 bytes.
+constexpr bool RED = true;
+constexpr bool BLACK = false;
 
 struct Node {
-  int key;     // The node key value.
+  // The fields go from the largest to the smallest, so there is no padding between them: 8 + 8 + 4 + 4 * 2 + 2 * 1 = 30 bytes, rounded to 32.
 
   Node *left;      // The left child pointer.
   Node *right;     // The right child pointer.
-  Color color;     // The node color (RED or BLACK).
+  int key;         // The node key value.
 
   short blackHeight;     // Black height of the node in the red-black tree.
 
   // Tango tree specific fields.
 
-  short depth;         // The node depth in the reference tree.
-  short minDepth;      // The subtree min depth in the reference tree.
-  short maxDepth;      // The subtree max depth in the reference tree.
+  short depth;        // The node depth in the reference tree.
+  short minDepth;     // The subtree min depth in the reference tree.
+  short maxDepth;     // The subtree max depth in the reference tree.
+
+  bool color;          // The node color (RED or BLACK).
   bool isExternal;     // Flag to indicate if the node is an external node (nil or another tree root).
 
   static Node *nil;     // Static pointer to the nil node, shared among all node instances.
@@ -35,8 +39,10 @@ struct Node {
   // Constructor.
 
   Node(int k, int d, Node *l, Node *r, int bh, bool ext)
-      : key(k), left(l), right(r), color(ext ? BLACK : RED), blackHeight(bh), depth(d), minDepth(d), maxDepth(d), isExternal(ext) {}
+      : left(l), right(r), key(k), blackHeight(bh), depth(d), minDepth(d), maxDepth(d), color(ext ? BLACK : RED), isExternal(ext) {}
 };
+
+static_assert(sizeof(Node) == 32, "Node should take 32 bytes: check the order of its fields.");
 
 // Red-black tree methods. //
 

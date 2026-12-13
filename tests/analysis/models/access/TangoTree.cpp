@@ -10,7 +10,7 @@ void showRec(Node *root, int indent = 0);
 /* Auxiliary functions. */
 
 // Builds the complete reference tree on [l, r]; every node starts as its own (external) auxiliary tree.
-Node *buildTango(int l, int r, int depth = 0) {
+Node *buildTango(std::vector<Node> &nodes, int l, int r, int depth = 0) {
   if (l > r)
     return Node::nil;
 
@@ -29,10 +29,11 @@ Node *buildTango(int l, int r, int depth = 0) {
     m = l + (p / 2) - 1 + s;
   }
 
-  Node *left = buildTango(l, m - 1, depth + 1);
-  Node *right = buildTango(m + 1, r, depth + 1);
-  Node *middle = newExternalNode(m, depth, left, right);
-  return middle;
+  Node *left = buildTango(nodes, l, m - 1, depth + 1);
+  Node *right = buildTango(nodes, m + 1, r, depth + 1);
+  // The same node as newExternalNode(m, depth, left, right), but taken from the tree's array instead of its own allocation.
+  nodes.emplace_back(m, depth, left, right, -1, true);
+  return &nodes.back();
 }
 
 // Predecessor of the smallest key with reference depth >= depth, or -1.
@@ -152,7 +153,8 @@ void showRec(Node *root, int indent) {
 
 /* Constructor. */
 TangoTree::TangoTree(int n) {
-  root = buildTango(1, n);
+  nodes.reserve(n);     // Never grows past n, so the pointers to its nodes stay valid.
+  root = buildTango(nodes, 1, n);
   root->isExternal = false;
   root->blackHeight = 0;
   size = n;
@@ -165,20 +167,21 @@ int TangoTree::getSize() { return size; }
 void TangoTree::show() { showRec(root); }
 
 // Bottom-up restructuring: fixes the deeper auxiliary tree that holds the key first, then tangos it into h.
-Node *searchRecTango(Node *h, int key) {
+std::pair<Node *, Node *> searchRecTango(Node *h, int key) {
   if (h == Node::nil)
-    return h;
+    return {h, h};
 
   h->isExternal = false;
   update(h);     // recompute fields.
 
   auto [p, q] = parentSearch(h, key);
-  if (q == Node::nil || !q->isExternal)     // Key found in h's auxiliary tree, or not in the tree at all.
-    return h;
+  if (q == Node::nil || !q->isExternal)     // Key found in h's auxiliary tree (q is its node), or not in the tree at all (q is nil).
+    return {h, q};
 
   bool isLeft = p->left == q;
 
-  q = searchRecTango(q, key);
+  auto [subtreeRoot, found] = searchRecTango(q, key);
+  q = subtreeRoot;
 
   q->isExternal = true;
   q->blackHeight = -1;
@@ -188,13 +191,15 @@ Node *searchRecTango(Node *h, int key) {
   else
     p->right = q;
 
-  return tango(h, q, p);
+  // The tangos only relink nodes, never copy them, so found is still the node with the key.
+  return {tango(h, q, p), found};
 }
 
 /* Search. */
 Node *TangoTree::search(int key) {
-  root = searchRecTango(root, key);
-  return ::search(root, key);
+  Node *found;
+  std::tie(root, found) = searchRecTango(root, key);
+  return found;     // No need to search the root auxiliary tree again: the recursion already found the node.
 }
 
 /* Contains. */

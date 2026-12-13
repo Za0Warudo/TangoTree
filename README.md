@@ -128,15 +128,23 @@ python3 tests/analysis/compare_trees.py --against splay
 
 # Choose the inputs, and how many times each one runs to take the average.
 python3 tests/analysis/compare_trees.py --against rbt --workloads random zipf --sizes 1023 65535 --queries 500000 --runs 10
+
+# Search every key 1.5 times on average: ceil(1.5 * n) searches for each size, instead of a fixed number.
+python3 tests/analysis/compare_trees.py --queries-per-key 1.5
 ```
 
-Use `--help` to see every option and its default value. The results are saved in `tests/analysis/results`: two charts per workload (`<workload>_accesses.png` and `<workload>_time.png`), `runs.csv` with every measurement, and `summary.csv` with the averages.
+Use `--help` to see every option and its default value. The results are saved in `tests/analysis/results`: two charts per workload (`<workload>_accesses.png` and `<workload>_time.png`, or `<workload>_time_per_search.png` with `--queries-per-key`, since the number of searches then changes with n), `runs.csv` with every measurement, and `summary.csv` with the averages.
 
 ### How node accesses are counted
 
 One access is counted each time a traversal moves to a node, in searches, inserts, splits, joins, deletions, and the predecessor and successor searches of the Tango Tree. The nil node is not counted, and neither are the rotations and field updates done at a node that was already visited. Only the searches are counted, not the construction of the tree.
 
-The counter only exists when the code is compiled with `COUNT_NODE_ACCESSES`. The project's libraries and `TreeBenchmark`, which measures time, are compiled without it. `TreeBenchmarkCounted` is compiled with it and is used only for the counts, so counting never slows down the time measurements.
+The benchmark is built twice, from two copies of the trees with the same algorithm as `src/` and `includes/`, which have no analysis code:
+
+* `TreeBenchmarkTime` uses `tests/analysis/models/time/`, which has no counters. It measures the time, over `--runs` runs (10 by default).
+* `TreeBenchmarkAccess` uses `tests/analysis/models/access/`, the same code plus the counters of node accesses, rotations, splits, joins, and tango operations. It runs `--access-runs` times (1 by default): the counts do not depend on the machine, only on the searches, so repeating them only adds the small variation between seeds.
+
+Counting never slows down the time measurements. Run r uses seed r in both, so the time and the counts of a run come from the same searches. `--runs 0` measures only the counts, and `--access-runs 0` only the time.
 
 ### Workloads
 

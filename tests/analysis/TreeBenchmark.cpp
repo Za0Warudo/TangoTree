@@ -2,17 +2,21 @@
  * @file TreeBenchmark.cpp
  *
  * @brief Measures a single run of one tree over one access sequence. It is meant to be driven by compare_trees.py, which runs it many times, so every
- * measurement starts in a new process.
+ * measurement starts in a new process. It is compiled twice (see CMakeLists.txt):
+ *  - TreeBenchmarkTime, with the trees of models/time/, which have no analysis code: it measures the time.
+ *  - TreeBenchmarkAccess, with the trees of models/access/ and MEASURE_ACCESSES defined: it counts the operations.
  *
- * Usage: TreeBenchmark <tree> <workload> <n> <queries> <seed>
+ * Usage: TreeBenchmarkTime|TreeBenchmarkAccess <tree> <workload> <n> <queries> <seed>
  *  - tree: tango, rbt, or splay.
  *  - workload: random, sequential, bitreversal, or zipf.
  *  - n: The number of keys, which are the integers from 1 to n.
  *  - queries: The number of searches to perform.
  *  - seed: The random seed. The same seed gives every tree the same insertion order and the same searches.
  *
- * Output: A single line with the build time in milliseconds, the search time in milliseconds, the number of searches that found their key, and the number of
- * node accesses made by the searches. The last value is always 0, unless the program is compiled with COUNT_NODE_ACCESSES.
+ * Output: A single line.
+ *  - TreeBenchmarkTime: the build time in milliseconds, the search time in milliseconds, and the number of searches that found their key.
+ *  - TreeBenchmarkAccess: the number of searches that found their key, then the counters of the searches: node accesses, rotations, splits, joins, and
+ *    tango operations. Splits, joins, and tangos are only made by the tango tree. Building the tree is not counted.
  */
 
 // includes.
@@ -160,21 +164,32 @@ std::vector<int> zipfWorkload(int n, int queries, std::mt19937 &generator) {
 
 /* Measurement. */
 
-/**
- * @brief Returns the number of node accesses so far.
- *
- * @return The number of accesses, or 0 if the program is compiled without counting them.
- */
-long long nodeAccessesSoFar() {
-#ifdef COUNT_NODE_ACCESSES
-  return nodeAccessCount;
-#else
-  return 0;
-#endif
-}
+#ifdef MEASURE_ACCESSES
 
 /**
- * @brief Builds a tree, performs the searches, and prints the result. The workload is already generated at this point, so it is not part of the time.
+ * @brief Builds a tree, performs the searches, and prints how many keys were found and the counters of the searches.
+ *
+ * @tparam Tree The tree adapter to measure.
+ * @param insertionOrder The keys, in the order the tree should insert them.
+ * @param queries The keys to search for.
+ */
+template <typename Tree>
+void measure(const std::vector<int> &insertionOrder, const std::vector<int> &queries) {
+  Tree tree(insertionOrder);
+  nodeAccessCount = rotationCount = splitCount = joinCount = tangoCount = 0;     // Construction is not counted.
+
+  long long found = 0;
+  for (int key : queries)
+    found += tree.contains(key) ? 1 : 0;
+
+  std::cout << found << ' ' << nodeAccessCount << ' ' << rotationCount << ' ' << splitCount << ' ' << joinCount << ' ' << tangoCount << '\n';
+}
+
+#else
+
+/**
+ * @brief Builds a tree, performs the searches, and prints the build and search times and how many keys were found. The workload is already generated at
+ * this point, so it is not part of the time.
  *
  * @tparam Tree The tree adapter to measure.
  * @param insertionOrder The keys, in the order the tree should insert them.
@@ -188,15 +203,16 @@ void measure(const std::vector<int> &insertionOrder, const std::vector<int> &que
   const auto start = Clock::now();
   Tree tree(insertionOrder);
   const auto built = Clock::now();
-  const long long accessesBeforeSearches = nodeAccessesSoFar();
 
   long long found = 0;
   for (int key : queries)
     found += tree.contains(key) ? 1 : 0;
   const auto finished = Clock::now();
 
-  std::cout << std::fixed << std::setprecision(3) << Milliseconds(built - start).count() << ' ' << Milliseconds(finished - built).count() << ' ' << found << ' ' << nodeAccessesSoFar() - accessesBeforeSearches << '\n';
+  std::cout << std::fixed << std::setprecision(3) << Milliseconds(built - start).count() << ' ' << Milliseconds(finished - built).count() << ' ' << found << '\n';
 }
+
+#endif
 
 /**
  * @brief Prints how to call the program, to the error output.

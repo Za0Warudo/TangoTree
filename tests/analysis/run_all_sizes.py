@@ -20,6 +20,7 @@ the machine went down in the middle. In every case, start the script again to co
 
 import csv
 import fcntl
+import math
 import os
 import signal
 import subprocess
@@ -45,11 +46,14 @@ SIZES = [
 ]
 WORKLOADS = ["random", "sequential", "bitreversal", "zipf"]
 AGAINST = ["rbt", "splay"]
-# Searches per run: QUERIES_PER_KEY * n when it is set, otherwise QUERIES for every size.
+# Searches per run: ceil(QUERIES_PER_KEY * n) when it is set (it may be a fraction, such as 1.5), otherwise QUERIES for every size.
 QUERIES_PER_KEY = 25
 QUERIES = 100_000
+# Timed runs (TreeBenchmarkTime), to average the time.
 RUNS = 10
-# Fewer runs for the largest sizes, where one run of one workload takes hours. Sizes not listed use RUNS.
+# Counted runs (TreeBenchmarkAccess). The counts do not depend on the machine, only on the searches of each seed.
+ACCESS_RUNS = 1
+# Fewer timed runs for the largest sizes, where one run of one workload takes hours. Sizes not listed use RUNS.
 RUNS_BY_SIZE = {
     16777215: 5,
     33554431: 3,
@@ -85,7 +89,7 @@ def runs_for(n):
 
 
 def queries_for(n):
-    return QUERIES_PER_KEY * n if QUERIES_PER_KEY else QUERIES
+    return math.ceil(QUERIES_PER_KEY * n) if QUERIES_PER_KEY else QUERIES
 
 
 def estimated_memory_bytes(n):
@@ -107,30 +111,37 @@ def log(message):
 
 
 def is_done(n, workload):
-    """A pair is done when its averages file covers every selected tree with enough runs and the same queries."""
+    """A pair is done when its averages file covers every selected tree with enough timed and counted runs and the same queries."""
     try:
         with open(OUTPUT_DIR / "summaries" / f"{workload}_n{n}.csv", newline="") as file:
             rows = list(csv.DictReader(file))
-        complete = {row["tree"] for row in rows if int(row["runs"]) >= runs_for(n) and int(row["queries"]) == queries_for(n)}
+        # Summaries saved before the time and the counts were separated counted every run.
+        complete = {row["tree"] for row in rows if int(row["runs"]) >= runs_for(n) and int(row.get("access_runs", row["runs"])) >= ACCESS_RUNS
+                    and int(row["queries"]) == queries_for(n)}
     except (OSError, KeyError, ValueError):
         return False
     return set(SELECTED_TREES) <= complete
 
 
 def saved_runs(n, workload):
-    """Counts the runs already saved for a pair, for the status report."""
-    count = 0
+    """Counts the measurements already saved for a pair (a timed run and a counted run count one each), for the status report."""
+    saved = set()
     try:
         with open(OUTPUT_DIR / "runs" / f"{workload}_n{n}.csv", newline="") as file:
             for row in csv.DictReader(file):
                 try:
-                    if row["tree"] in SELECTED_TREES and int(row["run"]) <= runs_for(n) and int(row["queries"]) == queries_for(n):
-                        count += 1
+                    if row["tree"] not in SELECTED_TREES or int(row["queries"]) != queries_for(n):
+                        continue
+                    run = int(row["run"])
+                    if run <= runs_for(n) and row.get("search_ms"):
+                        saved.add((row["tree"], run, "time"))
+                    if run <= ACCESS_RUNS and all(row.get(name) for name in ("accesses", "rotations", "splits", "joins", "tangos")):
+                        saved.add((row["tree"], run, "counts"))
                 except (KeyError, TypeError, ValueError):
                     pass
     except OSError:
         pass
-    return count
+    return len(saved)
 
 
 def available_memory_bytes():
@@ -175,11 +186,11 @@ def print_status():
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     print(f"Runner: {'RUNNING' if is_running() else 'not running'}")
     print(f"Results: {OUTPUT_DIR}\n")
-    print(f"{'n':>15}  {'searches':>15}  {'workload':<12} {'status':<9} {'saved runs':>12}  {'memory per job':>14}")
+    print(f"{'n':>15}  {'searches':>15}  {'workload':<12} {'status':<9} {'saved':>12}  {'memory per job':>14}")
     totals = {"done": 0, "partial": 0, "missing": 0}
     for n in SIZES:
         for workload in WORKLOADS:
-            expected = runs_for(n) * len(SELECTED_TREES)
+            expected = (runs_for(n) + ACCESS_RUNS) * len(SELECTED_TREES)
             saved = min(saved_runs(n, workload), expected)
             state = "done" if is_done(n, workload) else "partial" if saved else "missing"
             totals[state] += 1
@@ -203,7 +214,7 @@ class Runner:
         command = [
             sys.executable, "-u", str(ANALYSIS_DIR / "run_size.py"),
             "--size", str(n), "--workloads", workload, "--against", *AGAINST,
-            "--queries", str(queries_for(n)), "--runs", str(runs_for(n)),
+            "--queries", str(queries_for(n)), "--runs", str(runs_for(n)), "--access-runs", str(ACCESS_RUNS),
             "--output-dir", str(OUTPUT_DIR), "--build-dir", str(BUILD_DIR), "--no-build",
         ]
         process = subprocess.Popen(
@@ -213,7 +224,7 @@ class Runner:
         job_log.close()
         self.running[(n, workload)] = {"process": process, "cpu": cpu, "memory": estimated_memory_bytes(n), "start": time.monotonic()}
         where = f" on cpu {cpu}" if cpu is not None else ""
-        log(f"BEGIN n={n:,} {workload}{where} ({runs_for(n)} runs, about {gigabytes(estimated_memory_bytes(n))})")
+        log(f"BEGIN n={n:,} {workload}{where} ({runs_for(n)} timed and {ACCESS_RUNS} counted runs, about {gigabytes(estimated_memory_bytes(n))})")
 
     def finish_jobs(self):
         for (n, workload), job in list(self.running.items()):
@@ -313,7 +324,7 @@ def main():
 
     log(f"========== START (pid {os.getpid()}, host {os.uname().nodename}) ==========")
     log(f"sizes: {', '.join(f'{n:,}' for n in SIZES)}")
-    log(f"workloads: {' '.join(WORKLOADS)} | trees: {' '.join(SELECTED_TREES)} | queries: {f'{QUERIES_PER_KEY}n' if QUERIES_PER_KEY else f'{QUERIES:,}'} | runs: {RUNS}, by size: {RUNS_BY_SIZE}")
+    log(f"workloads: {' '.join(WORKLOADS)} | trees: {' '.join(SELECTED_TREES)} | queries: {f'{QUERIES_PER_KEY}n' if QUERIES_PER_KEY else f'{QUERIES:,}'} | timed runs: {RUNS}, by size: {RUNS_BY_SIZE} | counted runs: {ACCESS_RUNS}")
     log(f"jobs: {JOBS} | memory budget: {MEMORY_BUDGET_GB} GB | pinned: {PIN_TO_CORES}")
     # The splay tree recurses about n levels deep when a sequential scan starts over (more searches than keys).
     if "splay" in SELECTED_TREES and "sequential" in WORKLOADS and any(queries_for(n) > n for n in SIZES):

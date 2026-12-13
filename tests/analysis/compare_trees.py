@@ -1,20 +1,28 @@
 #!/usr/bin/env python3
 """Compares the speed of the tango tree against other binary search trees.
 
-For each workload and number of keys, every selected tree runs the same searches
-several times. The script measures the time and counts the node accesses, saves
-the raw and the averaged results as CSV files, and draws two charts per workload.
+For each workload and number of keys, every selected tree runs the same searches. Time and operation counts are
+measured by two separate builds of the benchmark (see CMakeLists.txt):
+  - TreeBenchmarkTime (models/time/, no analysis code) runs --runs times, to average the time.
+  - TreeBenchmarkAccess (models/access/, with counters) runs --access-runs times. The counts do not depend on the
+    machine, only on the searches drawn by each seed, so one run is usually enough.
+Run r uses seed r in both, so every tree gets the same searches. The script saves the raw and the averaged results as
+CSV files, and draws two charts per workload.
 
 Examples, from the repository root:
     python3 tests/analysis/compare_trees.py --against splay
     python3 tests/analysis/compare_trees.py --against rbt splay --runs 10
     python3 tests/analysis/compare_trees.py --against rbt --workloads random zipf --sizes 1023 65535 --queries 500000
+    python3 tests/analysis/compare_trees.py --queries-per-key 1.5
+    python3 tests/analysis/compare_trees.py --runs 0 --access-runs 1     # only the counts
+    python3 tests/analysis/compare_trees.py --access-runs 0              # only the time
 
 """
 
 import argparse
 import csv
 import itertools
+import math
 import statistics
 import subprocess
 import sys
@@ -56,6 +64,20 @@ GRIDLINE = "#e1e0d9"
 AXIS_LINE = "#c3c2b7"
 
 
+def positive_float(text):
+    value = float(text)
+    if not value > 0:
+        raise argparse.ArgumentTypeError("must be greater than 0")
+    return value
+
+
+def nonnegative_int(text):
+    value = int(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError("must be at least 0")
+    return value
+
+
 def positive_int(text):
     value = int(text)
     if value < 1:
@@ -71,11 +93,24 @@ def parse_arguments():
     parser.add_argument("--against", nargs="+", choices=["rbt", "splay"], default=["rbt", "splay"], help="trees to compare the tango tree against")
     parser.add_argument("--workloads", nargs="+", choices=list(WORKLOADS), default=list(WORKLOADS), help="search patterns to run")
     parser.add_argument("--sizes", nargs="+", type=positive_int, default=DEFAULT_SIZES, metavar="N", help="numbers of keys to test")
-    parser.add_argument("--queries", type=positive_int, default=100_000, help="searches per run")
-    parser.add_argument("--runs", type=positive_int, default=10, help="times to repeat each input, to take the average")
+    searches = parser.add_mutually_exclusive_group()
+    searches.add_argument("--queries", type=positive_int, default=100_000, help="searches per run, the same for every size")
+    searches.add_argument("--queries-per-key", type=positive_float, metavar="K", help="searches per run as a multiple of the number of keys: ceil(K * n) for each size, instead of --queries")
+    add_run_arguments(parser)
     parser.add_argument("--output-dir", type=Path, default=REPO_ROOT / "tests" / "analysis" / "results", help="where to save the CSV files and charts")
     parser.add_argument("--build-dir", type=Path, default=REPO_ROOT / "build", help="the CMake build directory")
-    return parser.parse_args()
+    return check_run_arguments(parser, parser.parse_args())
+
+
+def add_run_arguments(parser):
+    parser.add_argument("--runs", type=nonnegative_int, default=10, help="timed runs of each input (TreeBenchmarkTime), to average the time; 0 skips the time")
+    parser.add_argument("--access-runs", type=nonnegative_int, default=1, help="counted runs of each input (TreeBenchmarkAccess); 0 skips the counts")
+
+
+def check_run_arguments(parser, args):
+    if args.runs == 0 and args.access_runs == 0:
+        parser.error("--runs and --access-runs cannot both be 0")
+    return args
 
 
 def run_cmake(command):
@@ -84,15 +119,23 @@ def run_cmake(command):
         sys.exit(f"Command failed: {' '.join(command)}\n{result.stdout}{result.stderr}")
 
 
+BENCHMARK_TARGETS = ("TreeBenchmarkTime", "TreeBenchmarkAccess")
+
+
+def benchmark_paths(build_dir):
+    """The paths of the two benchmark builds: the one that measures time and the one that counts operations."""
+    directory = build_dir / "tests" / "analysis"
+    return tuple(directory / target for target in BENCHMARK_TARGETS)
+
+
 def build_benchmarks(build_dir):
-    """Compiles the benchmark and returns the paths of its two versions: the one that measures time and the one that counts node accesses."""
+    """Compiles both builds of the benchmark and returns their paths (time, access)."""
     print("Building the benchmark...", flush=True)
     # Configuring is needed so that a build directory created before the benchmark existed learns about it.
     run_cmake(["cmake", "-S", str(REPO_ROOT), "-B", str(build_dir)])
-    for target in ("TreeBenchmark", "TreeBenchmarkCounted"):
+    for target in BENCHMARK_TARGETS:
         run_cmake(["cmake", "--build", str(build_dir), "--target", target])
-    directory = build_dir / "tests" / "analysis"
-    return directory / "TreeBenchmark", directory / "TreeBenchmarkCounted"
+    return benchmark_paths(build_dir)
 
 
 def raise_stack_limit():
@@ -108,57 +151,111 @@ def raise_stack_limit():
         resource.setrlimit(resource.RLIMIT_STACK, (target, hard))
 
 
-def run_once(binary, tree, workload, n, queries, seed):
-    """Runs one measurement in its own process and returns (build_ms, search_ms, accesses)."""
+# The counters printed by TreeBenchmarkAccess after the number of keys found, in order.
+COUNTERS = ["accesses", "rotations", "splits", "joins", "tangos"]
+
+
+def queries_for(n, args):
+    """Searches per run for n keys: ceil(K * n) with --queries-per-key K, otherwise --queries."""
+    return math.ceil(args.queries_per_key * n) if args.queries_per_key else args.queries
+
+
+def queries_text(args):
+    return f"m = {args.queries_per_key:g}n searches" if args.queries_per_key else f"{args.queries:,} searches"
+
+
+def run_benchmark(binary, tree, workload, n, queries, seed, fields):
+    """Runs the benchmark once in its own process and returns its output after the number of keys found, checking it has `fields` values."""
     command = [str(binary), tree, workload, str(n), str(queries), str(seed)]
     result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode != 0:
         sys.exit(f"Benchmark failed with exit code {result.returncode}: {' '.join(command)}\n{result.stderr}")
+    values = result.stdout.split()
+    if len(values) != fields + 1:
+        sys.exit(f"Unexpected benchmark output (rebuild it?): {' '.join(command)} printed {result.stdout.strip()!r}")
+    return values
 
-    build_ms, search_ms, found, accesses = result.stdout.split()
+
+def check_found(found, queries, tree, binary):
     if int(found) != queries:
-        sys.exit(f"{tree} found only {found} of {queries} keys: {' '.join(command)}")
-    return float(build_ms), float(search_ms), int(accesses)
+        sys.exit(f"{tree} found only {found} of {queries} keys ({binary.name})")
 
 
-def collect_measurements(timing_binary, counting_binary, trees, args):
+def measure_time(binary, tree, workload, n, queries, seed):
+    """Runs TreeBenchmarkTime once and returns (build_ms, search_ms)."""
+    build_ms, search_ms, found = run_benchmark(binary, tree, workload, n, queries, seed, fields=2)
+    check_found(found, queries, tree, binary)
+    return float(build_ms), float(search_ms)
+
+
+def measure_counts(binary, tree, workload, n, queries, seed):
+    """Runs TreeBenchmarkAccess once and returns a dict with the value of each name in COUNTERS."""
+    found, *counters = run_benchmark(binary, tree, workload, n, queries, seed, fields=len(COUNTERS))
+    check_found(found, queries, tree, binary)
+    return dict(zip(COUNTERS, map(int, counters)))
+
+
+def measure_run(time_binary, access_binary, tree, workload, n, queries, run, time=True, access=True):
+    """Measures one run, with seed = run: the time if `time`, the counters if `access`. A part not measured is None."""
+    row = {"tree": tree, "workload": workload, "n": n, "queries": queries, "run": run, "build_ms": None, "search_ms": None, **dict.fromkeys(COUNTERS)}
+    if time:
+        row["build_ms"], row["search_ms"] = measure_time(time_binary, tree, workload, n, queries, seed=run)
+    if access:
+        row.update(measure_counts(access_binary, tree, workload, n, queries, seed=run))
+    return row
+
+
+def collect_measurements(time_binary, access_binary, trees, args):
     """Runs every input. The trees alternate within each run, so slow drifts in the machine affect them equally."""
     rows = []
     inputs = list(itertools.product(args.workloads, args.sizes))
     for step, (workload, n) in enumerate(inputs, start=1):
         print(f"[{step}/{len(inputs)}] {workload}, n={n:,}", flush=True)
-        for run in range(1, args.runs + 1):
+        for run in range(1, max(args.runs, args.access_runs) + 1):
             for tree in trees:
                 # The seed depends only on the run, so all the trees get the same searches.
-                build_ms, search_ms, _ = run_once(timing_binary, tree, workload, n, args.queries, seed=run)
-                _, _, accesses = run_once(counting_binary, tree, workload, n, args.queries, seed=run)
-                rows.append({"tree": tree, "workload": workload, "n": n, "queries": args.queries, "run": run, "build_ms": build_ms, "search_ms": search_ms, "accesses": accesses})
+                rows.append(measure_run(time_binary, access_binary, tree, workload, n, queries_for(n, args), run,
+                                        time=run <= args.runs, access=run <= args.access_runs))
     return rows
 
 
+def mean_and_stdev(values):
+    """The average and the standard deviation (0 for a single value), or (None, None) when there is no value."""
+    if not values:
+        return None, None
+    return statistics.mean(values), statistics.stdev(values) if len(values) > 1 else 0.0
+
+
 def summarize(rows):
-    """Averages the runs of each (tree, workload, n) input."""
+    """Averages the runs of each (tree, workload, n) input: the times over the timed runs, the counters over the counted runs."""
     groups = {}
     for row in rows:
         groups.setdefault((row["tree"], row["workload"], row["n"]), []).append(row)
 
     summary = []
     for (tree, workload, n), runs in groups.items():
-        search_times = [run["search_ms"] for run in runs]
-        average = statistics.mean(search_times)
-        accesses_per_search = [run["accesses"] / run["queries"] for run in runs]
+        queries = runs[0]["queries"]
+        timed = [run for run in runs if run["search_ms"] is not None]
+        counted = [run for run in runs if run["accesses"] is not None]
+        average, stdev = mean_and_stdev([run["search_ms"] for run in timed])
+        accesses, accesses_stdev = mean_and_stdev([run["accesses"] / queries for run in counted])
         summary.append({
             "tree": tree,
             "workload": workload,
             "n": n,
-            "queries": runs[0]["queries"],
-            "runs": len(runs),
+            "queries": queries,
+            "runs": len(timed),
+            "access_runs": len(counted),
             "avg_search_ms": average,
-            "stdev_search_ms": statistics.stdev(search_times) if len(runs) > 1 else 0.0,
-            "avg_us_per_search": average * 1000 / runs[0]["queries"],
-            "avg_build_ms": statistics.mean(run["build_ms"] for run in runs),
-            "avg_accesses_per_search": statistics.mean(accesses_per_search),
-            "stdev_accesses_per_search": statistics.stdev(accesses_per_search) if len(runs) > 1 else 0.0,
+            "stdev_search_ms": stdev,
+            "avg_us_per_search": None if average is None else average * 1000 / queries,
+            "stdev_us_per_search": None if stdev is None else stdev * 1000 / queries,
+            "avg_build_ms": mean_and_stdev([run["build_ms"] for run in timed])[0],
+            "avg_accesses_per_search": accesses,
+            "stdev_accesses_per_search": accesses_stdev,
+            # Runs saved before these counters existed have no value for them, so their average is left empty.
+            **{f"avg_{name}_per_search": statistics.mean(run[name] / queries for run in counted) if counted and all(run.get(name) is not None for run in counted) else None
+               for name in COUNTERS[1:]},
         })
     return summary
 
@@ -168,18 +265,35 @@ def write_csv(path, rows):
         writer = csv.DictWriter(file, fieldnames=list(rows[0]))
         writer.writeheader()
         for row in rows:
-            writer.writerow({key: f"{value:.3f}" if isinstance(value, float) else value for key, value in row.items()})
+            writer.writerow({key: f"{value:.3f}" if isinstance(value, float) else "" if value is None else value for key, value in row.items()})
+
+
+def plural_runs(count):
+    return f"{count} {'run' if count == 1 else 'runs'}"
+
+
+def cell(value, width):
+    return f"{'-':>{width}}" if value is None else f"{value:>{width},.2f}"
 
 
 def print_summary(summary, trees, args):
     lookup = {(row["tree"], row["workload"], row["n"]): row for row in summary}
     for workload in args.workloads:
-        runs = f"{args.runs} {'run' if args.runs == 1 else 'runs'}"
-        print(f"\n{WORKLOADS[workload]}: average ms for {args.queries:,} searches, and average node accesses per search, over {runs}")
-        print(f"{'n':>12}" + "".join(f"{TREES[tree]['label'] + ' ms':>20}" for tree in trees) + "".join(f"{TREES[tree]['label'] + ' nodes':>23}" for tree in trees))
-        for n in args.sizes:
-            rows = [lookup[(tree, workload, n)] for tree in trees]
-            print(f"{n:>12,}" + "".join(f"{row['avg_search_ms']:>20,.2f}" for row in rows) + "".join(f"{row['avg_accesses_per_search']:>23,.2f}" for row in rows))
+        print(f"\n{WORKLOADS[workload]}, {queries_text(args)}")
+        if args.runs:
+            print(f"Average ms over {plural_runs(args.runs)} (TreeBenchmarkTime):")
+            print(f"{'n':>12}" + "".join(f"{TREES[tree]['label'] + ' ms':>20}" for tree in trees))
+            for n in args.sizes:
+                print(f"{n:>12,}" + "".join(cell(lookup[(tree, workload, n)]["avg_search_ms"], 20) for tree in trees))
+        if args.access_runs:
+            print(f"Per search, over {plural_runs(args.access_runs)} (TreeBenchmarkAccess):")
+            print(f"{'n':>12}" + "".join(f"{TREES[tree]['label'] + ' nodes':>23}" for tree in trees) + "".join(f"{TREES[tree]['label'] + ' rotations':>27}" for tree in trees)
+                  + f"{'Tango splits':>16}{'Tango joins':>16}{'Tangos':>12}")
+            for n in args.sizes:
+                rows = {tree: lookup[(tree, workload, n)] for tree in trees}
+                tango = rows["tango"]
+                print(f"{n:>12,}" + "".join(cell(rows[tree]["avg_accesses_per_search"], 23) for tree in trees) + "".join(cell(rows[tree]["avg_rotations_per_search"], 27) for tree in trees)
+                      + cell(tango["avg_splits_per_search"], 16) + cell(tango["avg_joins_per_search"], 16) + cell(tango["avg_tangos_per_search"], 12))
 
 
 def style_axes(ax):
@@ -226,7 +340,9 @@ def draw_chart(plt, ticker, summary, trees, workload, metric, args):
     ends = []
     for tree in trees:
         style = TREES[tree]
-        points = sorted((row for row in summary if row["tree"] == tree and row["workload"] == workload), key=lambda row: row["n"])
+        points = sorted((row for row in summary if row["tree"] == tree and row["workload"] == workload and row.get(average_column) is not None), key=lambda row: row["n"])
+        if not points:
+            continue
         sizes = [row["n"] for row in points]
         averages = [row[average_column] for row in points]
         # The lower edge stays positive so that it can be drawn on a log scale.
@@ -269,9 +385,16 @@ def draw_chart(plt, ticker, summary, trees, workload, metric, args):
     ax.set_xlabel("Number of keys (n), where a tick labeled $2^k$ means n = $2^k - 1$" if powers_of_two_minus_one else "Number of keys (n)", color=TEXT_SECONDARY, fontsize=9.5)
     ax.set_ylabel(axis_label(metric, use_log_scale, args.queries), color=TEXT_SECONDARY, fontsize=9.5)
     ax.annotate(f"{WORKLOADS[workload]}: {METRICS[metric]['title']}", (0, 1), xycoords="axes fraction", xytext=(0, 48), textcoords="offset points", fontsize=13, fontweight="bold", color=TEXT_PRIMARY)
-    # merge_results.py sets runs_text when the sizes were averaged over different numbers of runs.
-    runs_text = getattr(args, "runs_text", None) or f"{args.runs} runs"
-    note = f"Average of {runs_text}. The shaded area shows one standard deviation." if args.runs > 1 else "A single run, with no average."
+    # The time comes from the timed runs and the accesses from the counted runs. merge_results.py sets the *_text
+    # settings when the sizes were averaged over different numbers of runs.
+    if metric == "accesses":
+        count, runs_text = args.access_runs, getattr(args, "access_runs_text", None)
+    else:
+        count, runs_text = args.runs, getattr(args, "runs_text", None)
+    runs_text = runs_text or f"{count} runs"
+    if getattr(args, "queries_per_key", None):
+        runs_text += f" of {queries_text(args)}"
+    note = f"Average of {runs_text}. The shaded area shows one standard deviation." if count > 1 else "A single run (seed 1), with no average."
     ax.annotate(note, (0, 1), xycoords="axes fraction", xytext=(0, 31), textcoords="offset points", fontsize=9, color=TEXT_SECONDARY)
     legend = ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncols=len(trees), frameon=False, fontsize=9, borderaxespad=0, handlelength=2.2, columnspacing=1.8, borderpad=0.2)
     for text in legend.get_texts():
@@ -297,7 +420,9 @@ def draw_charts(summary, trees, args):
     import matplotlib.pyplot as plt
     from matplotlib import ticker
 
-    return [draw_chart(plt, ticker, summary, trees, workload, metric, args) for workload in args.workloads for metric in ("time", "accesses")]
+    # With --queries-per-key the number of searches grows with n, so total times cannot share an axis: chart the time per search.
+    metrics = (["time_per_search" if args.queries_per_key else "time"] if args.runs else []) + (["accesses"] if args.access_runs else [])
+    return [draw_chart(plt, ticker, summary, trees, workload, metric, args) for workload in args.workloads for metric in metrics]
 
 
 def main():
@@ -306,9 +431,9 @@ def main():
     # Follows the order of TREES, so tables and charts always list the trees the same way.
     trees = [tree for tree in TREES if tree == "tango" or tree in args.against]
 
-    timing_binary, counting_binary = build_benchmarks(args.build_dir.resolve())
+    time_binary, access_binary = build_benchmarks(args.build_dir.resolve())
     raise_stack_limit()
-    rows = collect_measurements(timing_binary, counting_binary, trees, args)
+    rows = collect_measurements(time_binary, access_binary, trees, args)
     summary = summarize(rows)
 
     args.output_dir.mkdir(parents=True, exist_ok=True)

@@ -69,7 +69,6 @@ Node *buildTango(int l, int r, int depth = 0) {
  * @note Time Complexity: O(log(N)), where N is the number of nodes in the subtree.
  */
 int predecessor(Node *h, int depth) {
-  COUNT_NODE_ACCESS(h);
   if (!h->left->isExternal && h->left->maxDepth >= depth)
     return predecessor(h->left, depth);
   if (h->depth >= depth)
@@ -89,7 +88,6 @@ int predecessor(Node *h, int depth) {
  * @note Time Complexity: O(log(N)), where N is the number of nodes in the subtree.
  */
 int successor(Node *h, int depth) {
-  COUNT_NODE_ACCESS(h);
   if (!h->right->isExternal && h->right->maxDepth >= depth)
     return successor(h->right, depth);
   if (h->depth >= depth)

@@ -36,19 +36,24 @@ from compare_trees import REPO_ROOT, TREES, build_benchmarks  # noqa: E402
 # Settings
 # ----------------------------------------------------------------------------------------------------------------------
 # The code supports at most 2^30 - 1 keys (see RESOURCE_ESTIMATES.md).
+# This study searches every key 25 times (25n searches), the setup of Al-Adhami and Chheda. The benchmark reads the
+# number of searches as an int, so 25n limits n to 2^26 - 1. For the study with 100,000 searches and sizes up to
+# 2^30 - 1, set QUERIES_PER_KEY = None, add the sizes back, and use OUTPUT_DIR = .../by_size.
 SIZES = [
-    1023, 4095, 16383, 65535, 262143, 1048575, 4194303, 16777215,     # 2^10 - 1 to 2^24 - 1
-    33554431, 67108863, 134217727, 268435455, 536870911, 1073741823,  # 2^25 - 1 to 2^30 - 1
+    1023, 4095, 16383, 65535, 262143, 1048575, 4194303, 16777215,  # 2^10 - 1 to 2^24 - 1
+    33554431, 67108863,                                            # 2^25 - 1 and 2^26 - 1
 ]
 WORKLOADS = ["random", "sequential", "bitreversal", "zipf"]
 AGAINST = ["rbt", "splay"]
+# Searches per run: QUERIES_PER_KEY * n when it is set, otherwise QUERIES for every size.
+QUERIES_PER_KEY = 25
 QUERIES = 100_000
 RUNS = 10
 # Fewer runs for the largest sizes, where one run of one workload takes hours. Sizes not listed use RUNS.
 RUNS_BY_SIZE = {
-    268435455: 5,
-    536870911: 3,
-    1073741823: 3,
+    16777215: 5,
+    33554431: 3,
+    67108863: 3,
 }
 
 # How many jobs run at the same time. Each job uses one core. Parallel jobs share the memory and the caches, so their
@@ -60,7 +65,8 @@ MEMORY_BUDGET_GB = 300
 # Gives each job its own physical core, so the operating system does not move it around or pair it with another job.
 PIN_TO_CORES = True
 
-OUTPUT_DIR = REPO_ROOT / "tests" / "analysis" / "results" / "by_size"
+# Each study needs its own folder: a size cannot be resumed with a different number of searches.
+OUTPUT_DIR = REPO_ROOT / "tests" / "analysis" / "results" / "by_size_25n"
 BUILD_DIR = REPO_ROOT / "build"
 # ----------------------------------------------------------------------------------------------------------------------
 
@@ -71,13 +77,20 @@ SELECTED_TREES = [tree for tree in TREES if tree == "tango" or tree in AGAINST]
 POLL_SECONDS = 5
 
 
+MAX_QUERIES = 2**31 - 1  # The benchmark reads the number of searches as an int.
+
+
 def runs_for(n):
     return RUNS_BY_SIZE.get(n, RUNS)
 
 
+def queries_for(n):
+    return QUERIES_PER_KEY * n if QUERIES_PER_KEY else QUERIES
+
+
 def estimated_memory_bytes(n):
     """Peak memory of one benchmark process (RESOURCE_ESTIMATES.md), with 30% headroom."""
-    return int(1.3 * (53 * n + 4 * QUERIES))
+    return int(1.3 * (53 * n + 4 * queries_for(n)))
 
 
 def gigabytes(value):
@@ -98,7 +111,7 @@ def is_done(n, workload):
     try:
         with open(OUTPUT_DIR / "summaries" / f"{workload}_n{n}.csv", newline="") as file:
             rows = list(csv.DictReader(file))
-        complete = {row["tree"] for row in rows if int(row["runs"]) >= runs_for(n) and int(row["queries"]) == QUERIES}
+        complete = {row["tree"] for row in rows if int(row["runs"]) >= runs_for(n) and int(row["queries"]) == queries_for(n)}
     except (OSError, KeyError, ValueError):
         return False
     return set(SELECTED_TREES) <= complete
@@ -111,7 +124,7 @@ def saved_runs(n, workload):
         with open(OUTPUT_DIR / "runs" / f"{workload}_n{n}.csv", newline="") as file:
             for row in csv.DictReader(file):
                 try:
-                    if row["tree"] in SELECTED_TREES and int(row["run"]) <= runs_for(n) and int(row["queries"]) == QUERIES:
+                    if row["tree"] in SELECTED_TREES and int(row["run"]) <= runs_for(n) and int(row["queries"]) == queries_for(n):
                         count += 1
                 except (KeyError, TypeError, ValueError):
                     pass
@@ -162,7 +175,7 @@ def print_status():
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     print(f"Runner: {'RUNNING' if is_running() else 'not running'}")
     print(f"Results: {OUTPUT_DIR}\n")
-    print(f"{'n':>15}  {'workload':<12} {'status':<9} {'saved runs':>12}  {'memory per job':>14}")
+    print(f"{'n':>15}  {'searches':>15}  {'workload':<12} {'status':<9} {'saved runs':>12}  {'memory per job':>14}")
     totals = {"done": 0, "partial": 0, "missing": 0}
     for n in SIZES:
         for workload in WORKLOADS:
@@ -170,7 +183,7 @@ def print_status():
             saved = min(saved_runs(n, workload), expected)
             state = "done" if is_done(n, workload) else "partial" if saved else "missing"
             totals[state] += 1
-            print(f"{n:>15,}  {workload:<12} {state:<9} {saved:>5} / {expected:<4}  {gigabytes(estimated_memory_bytes(n)):>14}")
+            print(f"{n:>15,}  {queries_for(n):>15,}  {workload:<12} {state:<9} {saved:>5} / {expected:<4}  {gigabytes(estimated_memory_bytes(n)):>14}")
     print(f"\n{totals['done']} done, {totals['partial']} partial, {totals['missing']} missing.")
     print("A partial pair is one that was interrupted or is running now. It continues from its last saved run.")
 
@@ -190,7 +203,7 @@ class Runner:
         command = [
             sys.executable, "-u", str(ANALYSIS_DIR / "run_size.py"),
             "--size", str(n), "--workloads", workload, "--against", *AGAINST,
-            "--queries", str(QUERIES), "--runs", str(runs_for(n)),
+            "--queries", str(queries_for(n)), "--runs", str(runs_for(n)),
             "--output-dir", str(OUTPUT_DIR), "--build-dir", str(BUILD_DIR), "--no-build",
         ]
         process = subprocess.Popen(
@@ -231,6 +244,10 @@ class Runner:
         for n, workload in list(pending):
             if is_done(n, workload):
                 log(f"SKIP n={n:,} {workload}: already done")
+                pending.remove((n, workload))
+            elif queries_for(n) > MAX_QUERIES:
+                log(f"SKIP n={n:,} {workload}: {queries_for(n):,} searches do not fit in an int (at most {MAX_QUERIES:,})")
+                self.failed.append((n, workload))
                 pending.remove((n, workload))
             elif estimated_memory_bytes(n) > budget:
                 log(f"SKIP n={n:,} {workload}: needs about {gigabytes(estimated_memory_bytes(n))}, more than MEMORY_BUDGET_GB")
@@ -288,13 +305,25 @@ def main():
         sys.exit(1)
 
     runner = Runner()
-    for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    # Closing the SSH session sends SIGHUP. Ignoring it keeps the study running after you log out, and the jobs
+    # inherit this, so they keep running too. Use kill (SIGTERM) or Ctrl+C (SIGINT) to stop it on purpose.
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, runner.stop)
 
     log(f"========== START (pid {os.getpid()}, host {os.uname().nodename}) ==========")
     log(f"sizes: {', '.join(f'{n:,}' for n in SIZES)}")
-    log(f"workloads: {' '.join(WORKLOADS)} | trees: {' '.join(SELECTED_TREES)} | queries: {QUERIES:,} | runs: {RUNS}, by size: {RUNS_BY_SIZE}")
+    log(f"workloads: {' '.join(WORKLOADS)} | trees: {' '.join(SELECTED_TREES)} | queries: {f'{QUERIES_PER_KEY}n' if QUERIES_PER_KEY else f'{QUERIES:,}'} | runs: {RUNS}, by size: {RUNS_BY_SIZE}")
     log(f"jobs: {JOBS} | memory budget: {MEMORY_BUDGET_GB} GB | pinned: {PIN_TO_CORES}")
+    # The splay tree recurses about n levels deep when a sequential scan starts over (more searches than keys).
+    if "splay" in SELECTED_TREES and "sequential" in WORKLOADS and any(queries_for(n) > n for n in SIZES):
+        import resource
+        hard = resource.getrlimit(resource.RLIMIT_STACK)[1]
+        need = 32 * max(n for n in SIZES if queries_for(n) > n)
+        if hard != resource.RLIM_INFINITY and hard < need:
+            log(f"WARNING: the stack hard limit is {gigabytes(hard)}, but the splay tree may need about {gigabytes(need)} on sequential scans. Those jobs may crash; ask for a higher limit (ulimit -Hs).")
+        else:
+            log(f"stack hard limit: {'unlimited' if hard == resource.RLIM_INFINITY else gigabytes(hard)} (enough for the splay tree)")
     build_benchmarks(BUILD_DIR)
     runner.run()
 

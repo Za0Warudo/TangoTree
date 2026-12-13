@@ -1,13 +1,15 @@
 cmake_minimum_required(VERSION 3.14)
 
-# The benchmark compiles the trees itself, so its times are always optimized, whatever build type the project is configured with.
+# The benchmark compiles its own copies of the trees, in models/: the same algorithms as src/ and includes/, plus the
+# node access counters. The project's sources stay free of analysis code. The copies are always optimized, whatever
+# build type the project is configured with.
 function(add_tree_benchmark name)
   add_executable(${name}
     TreeBenchmark.cpp
-    ${CMAKE_SOURCE_DIR}/src/RedBlackTree.cpp
-    ${CMAKE_SOURCE_DIR}/src/TangoTree.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/models/RedBlackTree.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/models/TangoTree.cpp
   )
-  target_include_directories(${name} PRIVATE ${CMAKE_SOURCE_DIR}/includes)
+  target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/models)
   target_compile_definitions(${name} PRIVATE NDEBUG)
   target_compile_options(${name} PRIVATE -O2)
 endfunction()

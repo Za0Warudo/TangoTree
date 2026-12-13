@@ -40,10 +40,14 @@ DEFAULT_SIZES = [1023, 4095, 16383, 65535, 262143, 1048575, 4194303, 16777215 ]
 METRICS = {
     "time": {"avg": "avg_search_ms", "stdev": "stdev_search_ms", "title": "search time", "end_label": "{:,.1f} ms"},
     "accesses": {"avg": "avg_accesses_per_search", "stdev": "stdev_accesses_per_search", "title": "node accesses", "end_label": "{:,.1f} nodes"},
+    # Used by merge_results.py when the number of searches changes with n, so the total times cannot share an axis.
+    "time_per_search": {"avg": "avg_us_per_search", "stdev": "stdev_us_per_search", "title": "time per search", "end_label": "{:,.2f} µs"},
 }
 
-# A recursive splay can go as deep as the number of keys, which does not fit in the default stack.
-STACK_LIMIT_BYTES = 1 << 30
+# A recursive splay can go as deep as the number of keys, which does not fit in the default stack. A sequential scan
+# that starts over makes the splay tree a path, and the next search then recurses about n levels deep, using about
+# 32 bytes per level: about 2 GB at 2^26 - 1 keys. Only the stack actually used takes memory.
+STACK_LIMIT_BYTES = 16 << 30
 
 SURFACE = "#fcfcfb"
 TEXT_PRIMARY = "#0b0b0b"
@@ -203,6 +207,8 @@ def add_end_labels(fig, ax, ends, value_format):
 def axis_label(metric, use_log_scale, queries):
     if metric == "time":
         return f"Time for {queries:,} searches (ms{', log scale' if use_log_scale else ''})"
+    if metric == "time_per_search":
+        return f"Time per search (µs{', log scale' if use_log_scale else ''})"
     return f"Node accesses per search{' (log scale)' if use_log_scale else ''}"
 
 
@@ -234,7 +240,14 @@ def draw_chart(plt, ticker, summary, trees, workload, metric, args):
 
     ax.set_xscale("log", base=2)
     sizes = sorted(args.sizes)
-    ax.set_xticks(sizes, [f"{n:,}" for n in sizes])
+    # Sizes of the form 2^k - 1 are labeled 2^k, which stays readable with many sizes. Other sizes are written out.
+    powers_of_two_minus_one = all((n + 1) & n == 0 for n in sizes)
+    if powers_of_two_minus_one:
+        ax.set_xticks(sizes, [f"$2^{{{(n + 1).bit_length() - 1}}}$" for n in sizes])
+    else:
+        ax.set_xticks(sizes, [f"{n:,}" for n in sizes])
+        if len(sizes) > 8:
+            ax.tick_params(axis="x", labelrotation=35)
     ax.xaxis.set_minor_locator(ticker.NullLocator())
     # Leaves room on the right of the last points for their labels.
     if len(sizes) > 1:
@@ -253,10 +266,12 @@ def draw_chart(plt, ticker, summary, trees, workload, metric, args):
     else:
         ax.set_ylim(0, max(tops) * 1.12)
 
-    ax.set_xlabel("Number of keys (n)", color=TEXT_SECONDARY, fontsize=9.5)
+    ax.set_xlabel("Number of keys (n), where a tick labeled $2^k$ means n = $2^k - 1$" if powers_of_two_minus_one else "Number of keys (n)", color=TEXT_SECONDARY, fontsize=9.5)
     ax.set_ylabel(axis_label(metric, use_log_scale, args.queries), color=TEXT_SECONDARY, fontsize=9.5)
     ax.annotate(f"{WORKLOADS[workload]}: {METRICS[metric]['title']}", (0, 1), xycoords="axes fraction", xytext=(0, 48), textcoords="offset points", fontsize=13, fontweight="bold", color=TEXT_PRIMARY)
-    note = f"Average of {args.runs} runs. The shaded area shows one standard deviation." if args.runs > 1 else "A single run, with no average."
+    # merge_results.py sets runs_text when the sizes were averaged over different numbers of runs.
+    runs_text = getattr(args, "runs_text", None) or f"{args.runs} runs"
+    note = f"Average of {runs_text}. The shaded area shows one standard deviation." if args.runs > 1 else "A single run, with no average."
     ax.annotate(note, (0, 1), xycoords="axes fraction", xytext=(0, 31), textcoords="offset points", fontsize=9, color=TEXT_SECONDARY)
     legend = ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncols=len(trees), frameon=False, fontsize=9, borderaxespad=0, handlelength=2.2, columnspacing=1.8, borderpad=0.2)
     for text in legend.get_texts():
@@ -282,7 +297,7 @@ def draw_charts(summary, trees, args):
     import matplotlib.pyplot as plt
     from matplotlib import ticker
 
-    return [draw_chart(plt, ticker, summary, trees, workload, metric, args) for workload in args.workloads for metric in METRICS]
+    return [draw_chart(plt, ticker, summary, trees, workload, metric, args) for workload in args.workloads for metric in ("time", "accesses")]
 
 
 def main():

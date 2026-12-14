@@ -11,7 +11,7 @@ Node *Node::nil = [] {
   return n;
 }();     // Initialize the nil node.
 
-long long nodeAccessCount = 0, rotationCount = 0, splitCount = 0, joinCount = 0, tangoCount = 0;
+long long nodeAccessCount = 0, rotationCount = 0, splitCount = 0, joinCount = 0, tangoCount = 0, searchAccessCount = 0;
 
 /* Headers of auxiliary functions. */
 

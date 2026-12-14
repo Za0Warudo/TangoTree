@@ -158,7 +158,7 @@ The results are saved in the folder set by `OUTPUT_DIR`, now `tests/analysis/res
 
 ### How node accesses are counted
 
-One access is counted each time a traversal moves to a node, in searches, inserts, splits, joins, deletions, and the predecessor and successor searches of the Tango Tree. The nil node is not counted, and neither are the rotations and field updates done at a node that was already visited. Only the searches are counted, not the construction of the tree.
+One access is counted each time a traversal moves to a node, in searches, splits, joins, deletions, and the predecessor and successor searches of the Tango Tree. The nil node is not counted, and neither are color flips and field updates done at a node that was already visited. Rotations are counted separately, one per single rotation. Only the searches are counted, not the construction of the tree, so insertions have no counter. For the Tango Tree, the benchmark also reports the search accesses alone: the accesses of the descent to the key (`parentSearch` in `searchRecTango`), without the work of the tango operations. In the other trees, every access is a search access.
 
 The benchmark is built twice, from two copies of the trees with the same algorithm as `src/` and `includes/`, which have no analysis code:
 

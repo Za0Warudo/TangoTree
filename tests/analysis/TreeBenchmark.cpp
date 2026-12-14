@@ -16,8 +16,9 @@
  *
  * Output: A single line.
  *  - TreeBenchmarkTime: the build time in milliseconds, the search time in milliseconds, and the number of searches that found their key.
- *  - TreeBenchmarkAccess: the number of searches that found their key, then the counters of the searches: node accesses, rotations, splits, joins, and
- *    tango operations. Splits, joins, and tangos are only made by the tango tree. Building the tree is not counted.
+ *  - TreeBenchmarkAccess: the number of searches that found their key, then the counters of the searches: node accesses, rotations, splits, joins, tango
+ *    operations, and search accesses. Splits, joins, and tangos are only made by the tango tree. Search accesses are the node accesses of the descent to
+ *    the key alone, without the tango operations; in the other trees they equal the node accesses. Building the tree is not counted.
  */
 
 // includes.
@@ -33,6 +34,7 @@
 #include <numeric>
 #include <random>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 /* Tree adapters. Each one builds a tree with the given keys and exposes the same search method, so the measurement is the same code for all of them. */
@@ -180,13 +182,16 @@ std::vector<int> zipfWorkload(int n, int queries, std::mt19937 &generator) {
 template <typename Tree>
 void measure(const std::vector<int> &insertionOrder, const std::vector<int> &queries) {
   Tree tree(insertionOrder);
-  nodeAccessCount = rotationCount = splitCount = joinCount = tangoCount = 0;     // Construction is not counted.
+  nodeAccessCount = rotationCount = splitCount = joinCount = tangoCount = searchAccessCount = 0;     // Construction is not counted.
 
   long long found = 0;
   for (int key : queries)
     found += tree.contains(key) ? 1 : 0;
 
-  std::cout << found << ' ' << nodeAccessCount << ' ' << rotationCount << ' ' << splitCount << ' ' << joinCount << ' ' << tangoCount << '\n';
+  // In the red-black and splay trees every access is part of the search; only the tango tree has accesses outside it, in the tango operations.
+  long long searchAccesses = std::is_same_v<Tree, TangoAdapter> ? searchAccessCount : nodeAccessCount;
+  std::cout << found << ' ' << nodeAccessCount << ' ' << rotationCount << ' ' << splitCount << ' ' << joinCount << ' ' << tangoCount << ' ' << searchAccesses
+            << '\n';
 }
 
 #else

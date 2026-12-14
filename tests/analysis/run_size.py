@@ -37,6 +37,8 @@ DEFAULT_OUTPUT_DIR = REPO_ROOT / "tests" / "analysis" / "results" / "by_size"
 KEY_FIELDS = ["tree", "workload", "n", "queries", "run"]
 TIME_FIELDS = ["build_ms", "search_ms"]
 OLD_RUN_FIELDS = KEY_FIELDS + TIME_FIELDS + ["accesses"]
+# Files saved before the search access counter existed. Their counts are measured again.
+PREVIOUS_RUN_FIELDS = KEY_FIELDS + TIME_FIELDS + ["accesses", "rotations", "splits", "joins", "tangos"]
 RUN_FIELDS = KEY_FIELDS + TIME_FIELDS + COUNTERS
 
 
@@ -118,9 +120,10 @@ def load_saved_runs(path, workload, n, queries):
     rows = []
     damaged = len(text.split("\n")[-1].strip("\0 \r")) > 0
     header = lines[0].strip() if lines else ""
-    if header == ",".join(OLD_RUN_FIELDS):
+    old_headers = (",".join(OLD_RUN_FIELDS), ",".join(PREVIOUS_RUN_FIELDS))
+    if header in old_headers:
         damaged = True  # Rewrites the file with the new header, so new runs can be appended to it.
-    if header in (",".join(RUN_FIELDS), ",".join(OLD_RUN_FIELDS)):
+    if header == ",".join(RUN_FIELDS) or header in old_headers:
         by_run = {}
         for raw in csv.DictReader(lines):
             try:

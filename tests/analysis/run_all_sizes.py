@@ -142,7 +142,7 @@ def saved_runs(n, workload):
                     run = int(row["run"])
                     if run <= runs_for(n) and row.get("search_ms"):
                         saved.add((row["tree"], run, "time"))
-                    if run <= ACCESS_RUNS and all(row.get(name) for name in ("accesses", "rotations", "splits", "joins", "tangos")):
+                    if run <= ACCESS_RUNS and all(row.get(name) for name in ("accesses", "rotations", "splits", "joins", "tangos", "search_accesses")):
                         saved.add((row["tree"], run, "counts"))
                 except (KeyError, TypeError, ValueError):
                     pass

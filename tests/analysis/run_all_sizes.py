@@ -37,27 +37,33 @@ from compare_trees import REPO_ROOT, TREES, build_benchmarks  # noqa: E402
 # Settings
 # ----------------------------------------------------------------------------------------------------------------------
 # The code supports at most 2^30 - 1 keys (see RESOURCE_ESTIMATES.md).
-# This study searches every key 25 times (25n searches), the setup of Al-Adhami and Chheda. The benchmark reads the
-# number of searches as an int, so 25n limits n to 2^26 - 1. For the study with 100,000 searches and sizes up to
-# 2^30 - 1, set QUERIES_PER_KEY = None, add the sizes back, and use OUTPUT_DIR = .../by_size.
+# This study searches 1.5n keys (ceil(1.5 * n)), so every key is searched at least once and m > n at every size. The
+# benchmark reads the number of searches as an int, which allows 1.5n up to n = 2^30 - 1. For the 25n setup of
+# Al-Adhami and Chheda, use QUERIES_PER_KEY = 25 and sizes up to 2^26 - 1; for a fixed number of searches, set
+# QUERIES_PER_KEY = None. Each study needs its own OUTPUT_DIR.
 SIZES = [
     1023, 4095, 16383, 65535, 262143, 1048575, 4194303, 16777215,  # 2^10 - 1 to 2^24 - 1
-    33554431, 67108863,                                            # 2^25 - 1 and 2^26 - 1
+    33554431, 67108863, 134217727, 268435455,                      # 2^25 - 1 to 2^28 - 1
+    536870911, 1073741823,                                         # 2^29 - 1 and 2^30 - 1
 ]
 WORKLOADS = ["random", "sequential", "bitreversal", "zipf"]
 AGAINST = ["rbt", "splay"]
 # Searches per run: ceil(QUERIES_PER_KEY * n) when it is set (it may be a fraction, such as 1.5), otherwise QUERIES for every size.
-QUERIES_PER_KEY = 25
+QUERIES_PER_KEY = 1.5
 QUERIES = 100_000
 # Timed runs (TreeBenchmarkTime), to average the time.
-RUNS = 10
+RUNS = 5
 # Counted runs (TreeBenchmarkAccess). The counts do not depend on the machine, only on the searches of each seed.
 ACCESS_RUNS = 1
 # Fewer timed runs for the largest sizes, where one run of one workload takes hours. Sizes not listed use RUNS.
 RUNS_BY_SIZE = {
-    16777215: 5,
+    16777215: 3,
     33554431: 3,
     67108863: 3,
+    134217727: 2,
+    268435455: 1,
+    536870911: 1,
+    1073741823: 1,
 }
 
 # How many jobs run at the same time. Each job uses one core. Parallel jobs share the memory and the caches, so their
@@ -70,7 +76,7 @@ MEMORY_BUDGET_GB = 300
 PIN_TO_CORES = True
 
 # Each study needs its own folder: a size cannot be resumed with a different number of searches.
-OUTPUT_DIR = REPO_ROOT / "tests" / "analysis" / "results" / "by_size_25n"
+OUTPUT_DIR = REPO_ROOT / "tests" / "analysis" / "results" / "by_size_1.5n"
 BUILD_DIR = REPO_ROOT / "build"
 # ----------------------------------------------------------------------------------------------------------------------
 
@@ -93,8 +99,9 @@ def queries_for(n):
 
 
 def estimated_memory_bytes(n):
-    """Peak memory of one benchmark process (RESOURCE_ESTIMATES.md), with 30% headroom."""
-    return int(1.3 * (53 * n + 4 * queries_for(n)))
+    """Peak memory of one benchmark process (RESOURCE_ESTIMATES.md), with 30% headroom. The splay tree is built from
+    sorted keys, so it starts as a path, and its first search recurses n levels deep, using about 32 bytes of stack each."""
+    return int(1.3 * (53 * n + 4 * queries_for(n) + (32 * n if "splay" in SELECTED_TREES else 0)))
 
 
 def gigabytes(value):

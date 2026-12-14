@@ -11,7 +11,8 @@
  *  - workload: random, sequential, bitreversal, or zipf.
  *  - n: The number of keys, which are the integers from 1 to n.
  *  - queries: The number of searches to perform.
- *  - seed: The random seed. The same seed gives every tree the same insertion order and the same searches.
+ *  - seed: The random seed. The same seed gives every tree the same searches. The red-black tree inserts the keys in increasing order and the splay tree
+ *    in decreasing order, whatever the seed.
  *
  * Output: A single line.
  *  - TreeBenchmarkTime: the build time in milliseconds, the search time in milliseconds, and the number of searches that found their key.
@@ -58,9 +59,12 @@ struct RedBlackAdapter {
 struct SplayAdapter {
   SplayTree tree;
 
+  // Inserts the keys in reverse order. Each insertion makes the new key the root, with the old tree as its right child, so with the keys in decreasing
+  // order the tree starts as a path with the smallest key at the root and each next key right below it. This is the best start for a sequential scan: its
+  // first pass costs 2 accesses and 1 rotation per search. From the second pass on, the cost is the same as with any other starting tree.
   explicit SplayAdapter(const std::vector<int> &keys) {
-    for (int key : keys)
-      tree.insert(key);
+    for (auto key = keys.rbegin(); key != keys.rend(); ++key)
+      tree.insert(*key);
   }
 
   bool contains(int key) { return tree.contains(key); }
@@ -245,7 +249,13 @@ int main(int argc, char **argv) {
     return usage(argv[0]);
 
   std::mt19937 generator(seed);
-  const std::vector<int> insertionOrder = shuffledKeys(n, generator);
+  // The keys are given in increasing order (the splay tree inserts them in reverse), so the red-black and splay trees allocate their nodes in key order, as the Tango tree keeps its nodes in
+  // one array in the order of the reference tree. With a shuffled order, the nodes of neighboring keys would be scattered in memory, and a sequential scan
+  // would miss the CPU cache at almost every search, which made the time depend on the memory layout instead of the work. The shuffle is still drawn, and
+  // thrown away, so that each seed keeps the same searches as before.
+  shuffledKeys(n, generator);
+  std::vector<int> insertionOrder(n);
+  std::iota(insertionOrder.begin(), insertionOrder.end(), 1);
 
   std::vector<int> searches;
   if (workload == "random")

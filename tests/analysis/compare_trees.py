@@ -52,10 +52,11 @@ METRICS = {
     "time_per_search": {"avg": "avg_us_per_search", "stdev": "stdev_us_per_search", "title": "time per search", "end_label": "{:,.2f} µs"},
 }
 
-# A recursive splay can go as deep as the number of keys, which does not fit in the default stack. A sequential scan
-# that starts over makes the splay tree a path, and the next search then recurses about n levels deep, using about
-# 32 bytes per level: about 2 GB at 2^26 - 1 keys. Only the stack actually used takes memory.
-STACK_LIMIT_BYTES = 16 << 30
+# A recursive splay can go as deep as the number of keys, which does not fit in the default stack. The benchmark
+# inserts the keys in increasing order, which makes the splay tree a path, so the first search of every workload
+# recurses about n levels deep, using about 32 bytes per level: about 2 GB at 2^26 - 1 keys and 34 GB at 2^30 - 1.
+# Only the stack actually used takes memory.
+STACK_LIMIT_BYTES = 64 << 30
 
 SURFACE = "#fcfcfb"
 TEXT_PRIMARY = "#0b0b0b"

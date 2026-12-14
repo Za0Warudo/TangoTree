@@ -10,8 +10,8 @@ Start it in the background, from anywhere:
 See what is done, what is running and what is missing, at any time:
     python3 tests/analysis/run_all_sizes.py --status
 Follow the main log, or the output of one job:
-    tail -f tests/analysis/results/by_size/run_all_sizes.log
-    tail -f tests/analysis/results/by_size/logs/random_n1073741823.log
+    tail -f tests/analysis/results/by_size_1.5n/run_all_sizes.log
+    tail -f tests/analysis/results/by_size_1.5n/logs/random_n1073741823.log
 
 The main log ends with "ALL DONE" when everything finished, "FINISHED WITH ... FAILED" when some pairs failed,
 or "STOPPED" when the script was killed. If it ends with none of these and --status says nothing is running,

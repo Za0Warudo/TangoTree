@@ -15,7 +15,6 @@ FetchContent_MakeAvailable(googletest)
 
 # Add the source and executable subdirectories.
 add_subdirectory(src)
-add_subdirectory(main)
 
 enable_testing()
 add_subdirectory(tests)

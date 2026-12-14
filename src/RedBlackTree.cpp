@@ -13,7 +13,6 @@
 
 // includes.
 #include "RedBlackTree.h"
-#include <iostream>
 
 /**
  * @brief Defines the nil node. The nil node is a special node that represents the absence of a child in the red-black tree. It is used as a sentinel pointer.
@@ -22,21 +21,12 @@
  * creating a cycle. The depth and black height of the nil node are set to -1. The max and min depth are set to SHORT_MIN and SHORT_MAX respectively.
  */
 Node *Node::nil = [] {
-  Node *n = new Node(-1);
-  n->color = BLACK;
+  Node *n = new Node(-1, -1, nullptr, nullptr, -1, true);
   n->left = n->right = n;
-  n->isExternal = true;
-  n->depth = -1;
   n->minDepth = SHORT_MAX;
   n->maxDepth = SHORT_MIN;
-  n->blackHeight = -1;
-
   return n;
 }();     // Initialize the nil node.
-
-#ifdef COUNT_NODE_ACCESSES
-long long nodeAccessCount = 0;
-#endif
 
 /* Headers of auxiliary functions. */
 
@@ -47,16 +37,13 @@ Node *moveRedLeft(Node *h);
 Node *moveRedRight(Node *h);
 Node *cleanUp(Node *h);
 
-/* NewNode. */
+/* NewInnerNode. */
 
-Node *newNode(int key, int depth) {
-  Node *x = new Node(key);
-  x->left = x->right = Node::nil;
-  x->isExternal = false;
-  x->blackHeight = 0;
-  x->depth = x->minDepth = x->maxDepth = depth;
-  return x;
-}
+Node *newInnerNode(int key, int depth, Node *left, Node *right) { return new Node(key, depth, left, right, 0, false); }
+
+/* NewExternalNode. */
+
+Node *newExternalNode(int key, int depth, Node *left, Node *right) { return new Node(key, depth, left, right, -1, true); }
 
 /* Search. */
 
@@ -71,7 +58,6 @@ Node *newNode(int key, int depth) {
  * @note Time Complexity: O(log(N)), where N is the number of nodes in the subtree.
  */
 Node *searchRec(Node *h, int key) {
-  COUNT_NODE_ACCESS(h);
   if (h->isExternal || h->key == key)
     return h;
   if (key < h->key)
@@ -95,8 +81,7 @@ Node *search(Node *h, int key) { return searchRec(h, key); }
  *
  * @note Time Complexity: O(log(N)), where N is the number of nodes in the subtree.
  */
-std::pair<Node *, Node*> parentSearchRec(Node *h, int key, Node *parent = Node::nil) {
-  COUNT_NODE_ACCESS(h);
+std::pair<Node *, Node *> parentSearchRec(Node *h, int key, Node *parent = Node::nil) {
   if (h->isExternal || h->key == key)
     return {parent, h};
   if (key < h->key)
@@ -105,7 +90,7 @@ std::pair<Node *, Node*> parentSearchRec(Node *h, int key, Node *parent = Node::
     return parentSearchRec(h->right, key, h);
 }
 
-std::pair<Node *, Node*> parentSearch(Node *h, int key) { return parentSearchRec(h, key); }
+std::pair<Node *, Node *> parentSearch(Node *h, int key) { return parentSearchRec(h, key); }
 
 /* Insert. */
 
@@ -121,9 +106,8 @@ std::pair<Node *, Node*> parentSearch(Node *h, int key) { return parentSearchRec
  * @note Time Complexity: O(log(N)), where N is the number of nodes in the subtree.
  */
 Node *insertRec(Node *h, int key) {
-  COUNT_NODE_ACCESS(h);
   if (h->isExternal)
-    return newNode(key);
+    return newInnerNode(key);
   if (key < h->key)
     h->left = insertRec(h->left, key);
   else if (key > h->key)
@@ -157,16 +141,13 @@ Node *insert(Node *root, int key) {
  */
 Node *joinRec(Node *leftTree, Node *x, Node *rightTree) {
   if (leftTree->blackHeight > rightTree->blackHeight) {
-    COUNT_NODE_ACCESS(leftTree);
     leftTree->right = joinRec(leftTree->right, x, rightTree);
     return balance(leftTree);
   }
   if (leftTree->blackHeight < rightTree->blackHeight) {
-    COUNT_NODE_ACCESS(rightTree);
-    rightTree->left = joinRec(leftTree, x, rightTree->left); 
+    rightTree->left = joinRec(leftTree, x, rightTree->left);
     return balance(rightTree);
   }
-  COUNT_NODE_ACCESS(x);
   x->left = leftTree;
   x->right = rightTree;
   x->color = RED;
@@ -197,7 +178,6 @@ Node *join(Node *leftTree, Node *x, Node *rightTree) {
  * @note Time Complexity: O(log(N)), where N is the number of nodes in the subtree.
  */
 std::tuple<Node *, Node *, Node *> splitRec(Node *h, int key) {
-  COUNT_NODE_ACCESS(h);
   if (key < h->key) {
     auto [left, x, right] = splitRec(h->left, key);
     return {left, x, join(right, h, h->right)};
@@ -233,7 +213,6 @@ std::tuple<Node *, Node *, Node *> split(Node *h, int key) {
  * @note Time Complexity: O(log(N)), where N is the number of nodes in the subtree.
  */
 std::pair<Node *, Node *> deleteMinRec(Node *h) {
-  COUNT_NODE_ACCESS(h);
   if (h->left->isExternal)
     return {h, h->right};     // If the left child of h is external, then h is the minimum node, so we return its right child as the new subtree root.
   if (h->left->color == BLACK && h->left->left->color == BLACK)
@@ -266,7 +245,6 @@ std::pair<Node *, Node *> deleteMin(Node *root) {
  * @note Time Complexity: O(log(N)), where N is the number of nodes in the subtree.
  */
 std::pair<Node *, Node *> deleteMaxRec(Node *h) {
-  COUNT_NODE_ACCESS(h);
   if (!h->left->isExternal && h->left->color == RED)
     h = rotateRight(h);
   if (h->right->isExternal)
@@ -290,10 +268,8 @@ std::pair<Node *, Node *> deleteMax(Node *root) {
 /* Min. */
 
 Node *min(Node *root) {
-  COUNT_NODE_ACCESS(root);
   while (!root->left->isExternal) {
     root = root->left;
-    COUNT_NODE_ACCESS(root);
   }
 
   return root;
@@ -302,10 +278,8 @@ Node *min(Node *root) {
 /* Max. */
 
 Node *max(Node *root) {
-  COUNT_NODE_ACCESS(root);
   while (!root->right->isExternal) {
     root = root->right;
-    COUNT_NODE_ACCESS(root);
   }
 
   return root;
@@ -334,27 +308,6 @@ std::vector<int> keys(Node *root) {
   keysRec(root, result);
   return result;
 }
-
-/* Print. */
-
-/**
- * @brief Recursively prints the given subtree sideways, with the right subtree on top.
- *
- * @param root The subtree root node.
- * @param indent The indentation of the current node, in spaces.
- * @param step The indentation added at each level, in spaces.
- *
- * @note Time Complexity: O(N), where N is the number of nodes in the subtree.
- */
-void printRec(Node *root, int indent, int step) {
-  if (root != Node::nil) {
-    printRec(root->right, indent + step, step);
-    std::cout << std::string(indent, ' ') << '(' << root->key << ')' << "\n";
-    printRec(root->left, indent + step, step);
-  }
-}
-
-void print(Node *root) { return printRec(root, 0, 4); }
 
 /* Update. */
 
@@ -423,7 +376,7 @@ Node *rotateRight(Node *h) {
  * @note Time Complexity: O(1).
  */
 Node *flipColors(Node *h) {
-  Color c = h->color;
+  bool c = h->color;
   h->color = h->left->color;
   h->left->color = h->right->color = c;
   return h;

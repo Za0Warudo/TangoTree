@@ -83,7 +83,7 @@ protected:
       leftTree = insert(leftTree, keys_l[i]);
 
     // create middle node.
-    x = newNode(key_m);
+    x = newInnerNode(key_m);
 
     // create right tree.
     rightTree = Node::nil;
@@ -122,7 +122,7 @@ protected:
       leftTree = insert(leftTree, keys_l[i]);
 
     // create middle node
-    x = newNode(key_m);
+    x = newInnerNode(key_m);
 
     // create right tree
     rightTree = Node::nil;
@@ -154,7 +154,7 @@ protected:
   void SetUp() override {
     tree = Node::nil;
     for (int key = 0; key < n; key++)
-      tree = join(tree, newNode(key, depthOf(key)), Node::nil);
+      tree = join(tree, newInnerNode(key, depthOf(key)), Node::nil);
   }
 
   // Checks the depth fields of every node, and the root's range against the depths of the tree's keys.
@@ -247,7 +247,7 @@ TEST_F(RedBlackTreeTest, ParentSearchFailureEmptyTree) {
 
 namespace InsertTests {
 
-TEST_F(RedBlackTreeTest, InsertNewNodeGreaterThanMaxKey) {
+TEST_F(RedBlackTreeTest, InsertnewInnerNodeGreaterThanMaxKey) {
   const int newKey = 20;
   Node *notFoundNode = search(root, newKey);
   EXPECT_EQ(notFoundNode, Node::nil);
@@ -258,7 +258,7 @@ TEST_F(RedBlackTreeTest, InsertNewNodeGreaterThanMaxKey) {
   EXPECT_EQ(foundNode->key, newKey);
 }
 
-TEST_F(RedBlackTreeTest, InsertNewNodeSmallerThanMinKey) {
+TEST_F(RedBlackTreeTest, InsertnewInnerNodeSmallerThanMinKey) {
   const int newKey = 1;
   Node *notFoundNode = search(root, newKey);
   EXPECT_EQ(notFoundNode, Node::nil);
@@ -269,7 +269,7 @@ TEST_F(RedBlackTreeTest, InsertNewNodeSmallerThanMinKey) {
   EXPECT_EQ(foundNode->key, newKey);
 }
 
-TEST_F(RedBlackTreeTest, InsertNewNodeInMiddle) {
+TEST_F(RedBlackTreeTest, InsertnewInnerNodeInMiddle) {
   const int newKey = 6;
   Node *notFoundNode = search(root, newKey);
   EXPECT_EQ(notFoundNode, Node::nil);
@@ -299,7 +299,7 @@ TEST_F(RedBlackTreeTest, GetMinValueMoreThanOneNode) {
 }
 
 TEST_F(RedBlackTreeTest, GetMinValueSingleNode) {
-  Node *newRoot = newNode(1);
+  Node *newRoot = newInnerNode(1);
   Node *minNode = min(newRoot);
   EXPECT_EQ(minNode->key, 1);
 }
@@ -318,7 +318,7 @@ TEST_F(RedBlackTreeTest, GetMaxValueMoreThanOneNode) {
 }
 
 TEST_F(RedBlackTreeTest, GetMaxValueSingleNode) {
-  Node *newRoot = newNode(1);
+  Node *newRoot = newInnerNode(1);
   Node *maxNode = max(newRoot);
   EXPECT_EQ(maxNode->key, 1);
 }
@@ -455,7 +455,7 @@ TEST_F(SplitTreeTest, SplitAtMaximumNode) {
 
 TEST_F(SplitTreeTest, SplitAtSingleNodeTree) {
   // Splits a tree with a single node (10). Both left and right trees should be empty.
-  Node *singleNodeTree = newNode(10);
+  Node *singleNodeTree = newInnerNode(10);
   auto [lTree, splitNode, rTree] = split(singleNodeTree, 10);
   resultLeft = lTree;
   resultRight = rTree;
@@ -484,7 +484,7 @@ TEST_F(JoinTreeSameHeightTest, JoinWithTallerLeftTree) {
   Node *shortRight = buildTree({9, 10, 11});
   ASSERT_GT(tallLeft->blackHeight, shortRight->blackHeight);
 
-  mergedTree = join(tallLeft, newNode(8), shortRight);
+  mergedTree = join(tallLeft, newInnerNode(8), shortRight);
   EXPECT_EQ(keys(mergedTree), (std::vector<int>{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}));
 }
 
@@ -493,7 +493,7 @@ TEST_F(JoinTreeSameHeightTest, JoinWithTallerRightTree) {
   Node *tallRight = buildTree({5, 6, 7, 8, 9, 10, 11});
   ASSERT_LT(shortLeft->blackHeight, tallRight->blackHeight);
 
-  mergedTree = join(shortLeft, newNode(4), tallRight);
+  mergedTree = join(shortLeft, newInnerNode(4), tallRight);
   EXPECT_EQ(keys(mergedTree), (std::vector<int>{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}));
 }
 
@@ -590,7 +590,7 @@ TEST_F(DepthFieldsTest, ValidAfterDeleteMax) {
 namespace ExternalChildTests {
 
 TEST_F(ExternalChildTest, SearchStopsAtExternalChild) {
-  Node *host = newNode(50);
+  Node *host = newInnerNode(50);
   host->left = external;
 
   // The key 10 is inside the external tree, but search must not go past its root.
@@ -599,19 +599,19 @@ TEST_F(ExternalChildTest, SearchStopsAtExternalChild) {
 }
 
 TEST_F(ExternalChildTest, MinStopsAtInternalChild) {
-  Node *host = newNode(50);
+  Node *host = newInnerNode(50);
   host->left = external;
   EXPECT_EQ(min(host), host);
 }
 
 TEST_F(ExternalChildTest, MaxStopsAtInternalChild) {
-  Node *host = newNode(5);
+  Node *host = newInnerNode(5);
   host->right = external;
   EXPECT_EQ(max(host), host);
 }
 
 TEST_F(ExternalChildTest, UpdateIgnoresExternalChild) {
-  Node *host = newNode(50, 5);
+  Node *host = newInnerNode(50, 5);
   host->left = external;
   update(host);
 
@@ -622,7 +622,7 @@ TEST_F(ExternalChildTest, UpdateIgnoresExternalChild) {
 
 TEST_F(ExternalChildTest, JoinKeepsExternalChildLinked) {
   // Same shape as the joins in cut(), with an external tree in place of the right tree.
-  Node *merged = join(buildTree({1, 2, 3}), newNode(5), external);
+  Node *merged = join(buildTree({1, 2, 3}), newInnerNode(5), external);
 
   EXPECT_TRUE(check(merged));
   EXPECT_TRUE(external->isExternal);
@@ -631,7 +631,7 @@ TEST_F(ExternalChildTest, JoinKeepsExternalChildLinked) {
 }
 
 TEST_F(ExternalChildTest, DeleteMinKeepsExternalChildLinked) {
-  Node *merged = join(buildTree({1, 2, 3}), newNode(5), external);
+  Node *merged = join(buildTree({1, 2, 3}), newInnerNode(5), external);
 
   auto [minNode, newTree] = deleteMin(merged);
 

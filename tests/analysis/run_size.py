@@ -10,12 +10,15 @@ Files written inside --output-dir:
     runs/<workload>_n<N>.csv        every run, added as it finishes
     summaries/<workload>_n<N>.csv   the averages, written once all the runs are done
 
-Running again with a higher --runs adds the missing runs. Running again with other trees adds those trees.
-The number of queries must stay the same for a given workload and size.
+The time and the counts are measured separately (see compare_trees.py): --runs timed runs and --access-runs counted
+runs. A saved line may hold the time, the counts, or both; the lines of the same tree and run are merged when read.
+Running again with a higher --runs or --access-runs measures only what is missing. Running again with other trees adds
+those trees. The number of queries must stay the same for a given workload and size.
 
 Examples, from the repository root:
     python3 tests/analysis/run_size.py --size 1048575
     python3 tests/analysis/run_size.py --size 16777215 --against rbt --workloads random zipf --runs 10
+    python3 tests/analysis/run_size.py --size 1048575 --runs 0 --access-runs 1     # only the counts
     for n in 1023 4095 16383 65535; do python3 tests/analysis/run_size.py --size $n || break; done
 """
 
@@ -25,10 +28,16 @@ import os
 import sys
 from pathlib import Path
 
-from compare_trees import REPO_ROOT, TREES, WORKLOADS, build_benchmarks, positive_int, raise_stack_limit, run_once, summarize, write_csv
+from compare_trees import (COUNTERS, REPO_ROOT, TREES, WORKLOADS, add_run_arguments, benchmark_paths, build_benchmarks, check_run_arguments, measure_run,
+                           positive_int, raise_stack_limit, summarize, write_csv)
 
 DEFAULT_OUTPUT_DIR = REPO_ROOT / "tests" / "analysis" / "results" / "by_size"
-RUN_FIELDS = ["tree", "workload", "n", "queries", "run", "build_ms", "search_ms", "accesses"]
+# Files saved before the rotation, split, join and tango counters existed have only the old fields. They are still read,
+# with no value for the new counters, and rewritten with the new header before a new run is added.
+KEY_FIELDS = ["tree", "workload", "n", "queries", "run"]
+TIME_FIELDS = ["build_ms", "search_ms"]
+OLD_RUN_FIELDS = KEY_FIELDS + TIME_FIELDS + ["accesses"]
+RUN_FIELDS = KEY_FIELDS + TIME_FIELDS + COUNTERS
 
 
 def parse_arguments():
@@ -40,30 +49,49 @@ def parse_arguments():
     parser.add_argument("--against", nargs="+", choices=["rbt", "splay"], default=["rbt", "splay"], help="trees to compare the tango tree against")
     parser.add_argument("--workloads", nargs="+", choices=list(WORKLOADS), default=list(WORKLOADS), help="search patterns to run")
     parser.add_argument("--queries", type=positive_int, default=100_000, help="searches per run")
-    parser.add_argument("--runs", type=positive_int, default=10, help="times to repeat each input, to take the average")
+    add_run_arguments(parser)
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR, help="where to save the CSV files")
     parser.add_argument("--build-dir", type=Path, default=REPO_ROOT / "build", help="the CMake build directory")
     parser.add_argument("--no-build", action="store_true", help="use the benchmark already built in --build-dir, for example when several copies of this script run at once")
-    return parser.parse_args()
+    return check_run_arguments(parser, parser.parse_args())
 
 
 def parse_run(raw):
-    """Converts one CSV row to typed values. Raises ValueError or TypeError if the row is damaged."""
-    if None in raw or any(raw[field] in (None, "") for field in RUN_FIELDS):
+    """Converts one CSV row to typed values, with None for the parts it does not hold. Raises ValueError or TypeError if the row is damaged."""
+    if None in raw or any(raw.get(field) in (None, "") for field in KEY_FIELDS):
         raise ValueError("incomplete row")
+    def value(field, kind):
+        return kind(raw[field]) if raw.get(field) not in (None, "") else None
     row = {
         "tree": raw["tree"],
         "workload": raw["workload"],
         "n": int(raw["n"]),
         "queries": int(raw["queries"]),
         "run": int(raw["run"]),
-        "build_ms": float(raw["build_ms"]),
-        "search_ms": float(raw["search_ms"]),
-        "accesses": int(raw["accesses"]),
+        **{field: value(field, float) for field in TIME_FIELDS},
+        **{name: value(name, int) for name in COUNTERS},
     }
     if row["tree"] not in TREES or row["workload"] not in WORKLOADS:
         raise ValueError("unknown tree or workload")
+    if (row["build_ms"] is None) != (row["search_ms"] is None) or (row["search_ms"] is None and row["accesses"] is None):
+        raise ValueError("incomplete row")
     return row
+
+
+def has_time(row):
+    return row is not None and row["search_ms"] is not None
+
+
+def has_counts(row):
+    # Rows saved before the rotation, split, join and tango counters existed lack them, so they are counted again.
+    return row is not None and all(row[name] is not None for name in COUNTERS)
+
+
+def merge_into(row, update):
+    """Copies the measured parts of `update` into `row`, the saved line of the same tree and run."""
+    for field in TIME_FIELDS + COUNTERS:
+        if update[field] is not None:
+            row[field] = update[field]
 
 
 def write_runs_atomically(path, rows):
@@ -73,7 +101,7 @@ def write_runs_atomically(path, rows):
         writer = csv.DictWriter(file, fieldnames=RUN_FIELDS)
         writer.writeheader()
         for row in rows:
-            writer.writerow({key: f"{value:.3f}" if isinstance(value, float) else value for key, value in row.items()})
+            writer.writerow({key: f"{value:.3f}" if isinstance(value, float) else "" if value is None else value for key, value in row.items()})
         file.flush()
         os.fsync(file.fileno())
     os.replace(temporary, path)
@@ -89,8 +117,11 @@ def load_saved_runs(path, workload, n, queries):
     lines = text.split("\n")[:-1]
     rows = []
     damaged = len(text.split("\n")[-1].strip("\0 \r")) > 0
-    if lines and lines[0].strip() == ",".join(RUN_FIELDS):
-        seen = set()
+    header = lines[0].strip() if lines else ""
+    if header == ",".join(OLD_RUN_FIELDS):
+        damaged = True  # Rewrites the file with the new header, so new runs can be appended to it.
+    if header in (",".join(RUN_FIELDS), ",".join(OLD_RUN_FIELDS)):
+        by_run = {}
         for raw in csv.DictReader(lines):
             try:
                 row = parse_run(raw)
@@ -102,15 +133,18 @@ def load_saved_runs(path, workload, n, queries):
             if row["queries"] != queries:
                 sys.exit(f"{path} holds runs with {row['queries']:,} queries, but this command asks for {queries:,}. "
                          f"Use --queries {row['queries']}, or a different --output-dir.")
-            if (row["tree"], row["run"]) in seen:
-                continue
-            seen.add((row["tree"], row["run"]))
-            rows.append(row)
+            # The time and the counts of a run can be on separate lines, saved at different times.
+            key = (row["tree"], row["run"])
+            if key in by_run:
+                merge_into(by_run[key], row)
+            else:
+                by_run[key] = row
+                rows.append(row)
     else:
         damaged = damaged or bool(text.strip("\0 \r\n"))
 
     if damaged:
-        print(f"  {path.name}: dropped damaged lines left by an interruption, kept {len(rows)} complete runs", flush=True)
+        print(f"  {path.name}: rewrote the file (damaged lines dropped, or old header updated), kept {len(rows)} runs", flush=True)
         write_runs_atomically(path, rows)
     return rows
 
@@ -122,46 +156,61 @@ def append_run(path, row):
         writer = csv.DictWriter(file, fieldnames=RUN_FIELDS)
         if is_new:
             writer.writeheader()
-        writer.writerow({key: f"{value:.3f}" if isinstance(value, float) else value for key, value in row.items()})
+        writer.writerow({key: f"{value:.3f}" if isinstance(value, float) else "" if value is None else value for key, value in row.items()})
         file.flush()
         os.fsync(file.fileno())
 
 
-def write_summary(path, rows, runs):
-    """Averages runs 1 to `runs` of every tree that has all of them, and saves the averages."""
+def write_summary(path, rows, runs, access_runs):
+    """Averages the time of runs 1 to `runs` and the counts of runs 1 to `access_runs`, for every tree that has all of them, and saves the averages."""
     complete = []
     for tree in TREES:
-        tree_rows = sorted((row for row in rows if row["tree"] == tree and row["run"] <= runs), key=lambda row: row["run"])
-        if len(tree_rows) == runs:
-            complete += tree_rows
+        used = []
+        for row in sorted((row for row in rows if row["tree"] == tree), key=lambda row: row["run"]):
+            # Only the parts asked for are averaged, even if more were saved earlier.
+            time, counts = row["run"] <= runs and has_time(row), row["run"] <= access_runs and has_counts(row)
+            if time or counts:
+                used.append({**row, **({} if time else dict.fromkeys(TIME_FIELDS)), **({} if counts else dict.fromkeys(COUNTERS))})
+        if sum(has_time(row) for row in used) == runs and sum(has_counts(row) for row in used) == access_runs:
+            complete += used
     temporary = path.with_suffix(".tmp")
     write_csv(temporary, summarize(complete))
     os.replace(temporary, path)
     return sorted({row["tree"] for row in complete}, key=list(TREES).index)
 
 
-def run_workload(timing_binary, counting_binary, trees, workload, args):
+def run_workload(time_binary, access_binary, trees, workload, args):
     n = args.size
     name = f"{workload}_n{n}.csv"
     runs_path = args.output_dir / "runs" / name
     summary_path = args.output_dir / "summaries" / name
 
     rows = load_saved_runs(runs_path, workload, n, args.queries)
-    done = {(row["tree"], row["run"]) for row in rows}
-    pending = [(run, tree) for run in range(1, args.runs + 1) for tree in trees if (tree, run) not in done]
-    total = args.runs * len(trees)
-    print(f"{WORKLOADS[workload]}, n={n:,}: {total - len(pending)} of {total} runs already saved", flush=True)
+    saved = {(row["tree"], row["run"]): row for row in rows}
+    # What each (run, tree) still needs: the time, the counts, or both.
+    pending = []
+    for run in range(1, max(args.runs, args.access_runs) + 1):
+        for tree in trees:
+            row = saved.get((tree, run))
+            time, access = run <= args.runs and not has_time(row), run <= args.access_runs and not has_counts(row)
+            if time or access:
+                pending.append((run, tree, time, access))
+    total = (args.runs + args.access_runs) * len(trees)
+    missing = sum(time + access for _, _, time, access in pending)
+    print(f"{WORKLOADS[workload]}, n={n:,}: {total - missing} of {total} measurements already saved ({args.runs} timed and {args.access_runs} counted runs per tree)", flush=True)
 
-    for run, tree in pending:
-        print(f"  run {run}/{args.runs}, {TREES[tree]['label']}", flush=True)
+    for run, tree, time, access in pending:
+        print(f"  run {run}, {TREES[tree]['label']}: {' and '.join(part for part, wanted in (('time', time), ('counts', access)) if wanted)}", flush=True)
         # The seed depends only on the run, so all the trees get the same searches.
-        build_ms, search_ms, _ = run_once(timing_binary, tree, workload, n, args.queries, seed=run)
-        _, _, accesses = run_once(counting_binary, tree, workload, n, args.queries, seed=run)
-        row = {"tree": tree, "workload": workload, "n": n, "queries": args.queries, "run": run, "build_ms": build_ms, "search_ms": search_ms, "accesses": accesses}
+        row = measure_run(time_binary, access_binary, tree, workload, n, args.queries, run, time=time, access=access)
         append_run(runs_path, row)
-        rows.append(row)
+        if (tree, run) in saved:
+            merge_into(saved[(tree, run)], row)
+        else:
+            saved[(tree, run)] = row
+            rows.append(row)
 
-    summarized = write_summary(summary_path, rows, args.runs)
+    summarized = write_summary(summary_path, rows, args.runs, args.access_runs)
     print(f"  averages saved in {summary_path} for: {', '.join(TREES[tree]['label'] for tree in summarized)}", flush=True)
 
 
@@ -173,19 +222,18 @@ def main():
 
     build_dir = args.build_dir.resolve()
     if args.no_build:
-        directory = build_dir / "tests" / "analysis"
-        timing_binary, counting_binary = directory / "TreeBenchmark", directory / "TreeBenchmarkCounted"
-        for binary in (timing_binary, counting_binary):
+        time_binary, access_binary = benchmark_paths(build_dir)
+        for binary in (time_binary, access_binary):
             if not binary.exists():
                 sys.exit(f"{binary} does not exist. Run once without --no-build to compile it.")
     else:
-        timing_binary, counting_binary = build_benchmarks(build_dir)
+        time_binary, access_binary = build_benchmarks(build_dir)
     raise_stack_limit()
 
     (args.output_dir / "runs").mkdir(parents=True, exist_ok=True)
     (args.output_dir / "summaries").mkdir(parents=True, exist_ok=True)
     for workload in args.workloads:
-        run_workload(timing_binary, counting_binary, trees, workload, args)
+        run_workload(time_binary, access_binary, trees, workload, args)
     print(f"\nDone. Join the sizes with: python3 tests/analysis/merge_results.py --input-dir {args.output_dir}")
 
 

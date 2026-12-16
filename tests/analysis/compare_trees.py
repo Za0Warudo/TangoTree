@@ -153,7 +153,8 @@ def raise_stack_limit():
 
 
 # The counters printed by TreeBenchmarkAccess after the number of keys found, in order.
-COUNTERS = ["accesses", "rotations", "splits", "joins", "tangos"]
+# search_accesses: the accesses of the descent to the key alone, without the tango operations (equal to accesses in the other trees).
+COUNTERS = ["accesses", "rotations", "splits", "joins", "tangos", "search_accesses"]
 
 
 def queries_for(n, args):

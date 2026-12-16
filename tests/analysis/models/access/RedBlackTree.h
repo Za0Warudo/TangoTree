@@ -17,7 +17,9 @@
 //  - rotationCount:   one per single rotation (left or right), in every tree.
 //  - splitCount, joinCount: one per split / join called by the tango tree code (the joins inside a split are part of it).
 //  - tangoCount:      one per tango operation.
-extern long long nodeAccessCount, rotationCount, splitCount, joinCount, tangoCount;
+//  - searchAccessCount: the part of nodeAccessCount spent by the tango tree descending to the key (parentSearch in searchRecTango), without the work of
+//                     the tango operations.
+extern long long nodeAccessCount, rotationCount, splitCount, joinCount, tangoCount, searchAccessCount;
 #define COUNT_NODE_ACCESS(node) (nodeAccessCount += (node) != Node::nil)
 #define COUNT_ROTATION() (++rotationCount)
 #define COUNT_SPLIT() (++splitCount)

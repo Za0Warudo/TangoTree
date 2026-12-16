@@ -69,6 +69,14 @@ static Node *countedJoin(Node *leftTree, Node *x, Node *rightTree) {
   return join(leftTree, x, rightTree);
 }
 
+// parentSearch as called by the descent of searchRecTango, with its accesses also added to searchAccessCount.
+static std::pair<Node *, Node *> countedParentSearch(Node *h, int key) {
+  long long before = nodeAccessCount;
+  auto result = parentSearch(h, key);
+  searchAccessCount += nodeAccessCount - before;
+  return result;
+}
+
 // Cuts the nodes with reference depth >= depth out of the root path; they become an external auxiliary tree.
 Node *cut(Node *root, int depth) {
   int pred = predecessor(root, depth);
@@ -174,7 +182,7 @@ std::pair<Node *, Node *> searchRecTango(Node *h, int key) {
   h->isExternal = false;
   update(h);     // recompute fields.
 
-  auto [p, q] = parentSearch(h, key);
+  auto [p, q] = countedParentSearch(h, key);
   if (q == Node::nil || !q->isExternal)     // Key found in h's auxiliary tree (q is its node), or not in the tree at all (q is nil).
     return {h, q};
 

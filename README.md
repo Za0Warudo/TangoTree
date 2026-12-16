@@ -209,78 +209,143 @@ The cost of a Tango Tree search is the number of preferred path changes it cause
 
 ### Measured results
 
-> **[TODO: server run.]** The tables below come from a laptop run up to n = 1,048,575 (2^20 - 1). The server run of the same study, up to 2^30 - 1, will extend them: add its rows where marked, replace the charts, and check the statements marked TODO. The earlier server run, with 100,000 searches per size, shuffled insertion, and the code before the optimizations, is kept in [`tests/analysis/images/results/server/results.md`](tests/analysis/images/results/server/results.md). Its results for `sequential` and `bitreversal` came from searching only part of the tree and from the memory layout of the other trees, as explained below.
+The results below come from a run on a server, up to n = 1,073,741,823 (2^30 - 1). All the tables, charts and CSV files are in [`tests/analysis/images/results/server_1.5n/`](tests/analysis/images/results/server_1.5n/results.md). The earlier server run, with 100,000 searches per size, shuffled insertion, and the code before the optimizations, is kept in [`tests/analysis/images/results/server/results.md`](tests/analysis/images/results/server/results.md). Its results for `sequential` and `bitreversal` came from searching only part of the tree and from the memory layout of the other trees, as explained below.
 
 **Setup:**
-* **Searches:** m = ⌈1.5n⌉ per run, for each of the four workloads, so every key is searched at least once and m > n at every size. `sequential` also ran once with m = 10n, to measure its steady state.
-* **Sizes:** n = 2^k - 1 for k = 10, 12, ..., 20. **[TODO: server: k = 10, 12, ..., 24 and every k from 25 to 30.]**
-* **Runs:** 3 timed runs (`TreeBenchmarkTime`) and 1 counted run (`TreeBenchmarkAccess`) per size. **[TODO: server: 5 timed runs, 3 from 2^24 - 1 to 2^26 - 1, 2 at 2^27 - 1, and 1 from 2^28 - 1 on; 1 counted run. These are the settings in `run_all_sizes.py`.]**
+* **Searches:** m = ⌈1.5n⌉ per run, for each of the four workloads, so every key is searched at least once and m > n at every size. `sequential` also ran once with m = 10n on a laptop, to measure its steady state.
+* **Sizes:** n = 2^k - 1 for k = 10, 12, ..., 24 and every k from 25 to 30.
+* **Runs:** 1 counted run (`TreeBenchmarkAccess`) per size, and 5 timed runs (`TreeBenchmarkTime`) up to 2^22 - 1, 3 from 2^24 - 1 to 2^26 - 1, 2 at 2^27 - 1, and 1 from 2^28 - 1 on. These are the settings in `run_all_sizes.py`.
 * **Trees:** built as described in [How the trees are built](#how-the-trees-are-built), with the current code: 32-byte nodes, the Tango Tree's nodes in one array, and no final search of the root auxiliary tree.
-* **Machine:** a laptop (WSL2), one job at a time. **[TODO: server: AMD Threadripper PRO 7955WX (16 cores, 32 threads), 440 GB of RAM, 12 jobs at a time, each on its own physical core.]**
+* **Machine:** AMD Threadripper PRO 7955WX (16 cores, 32 threads), 440 GB of RAM, 12 jobs at a time, each on its own physical core.
 
-**Node accesses and rotations per search:**
+The counts do not depend on the machine: the server's counts match a laptop run of the same study exactly, at every size both ran (up to 2^20 - 1). The times do. The jobs share the CPU's last-level cache and the memory bandwidth, and the small sizes ran next to the largest ones, which use up to 127 GB each. A small tree that would fit in the cache then loses its nodes to the other jobs, and the time of the same input changed by up to 5 times between runs up to 2^20 - 1, mostly for the red-black tree. The times from 2^10 - 1 to 2^22 - 1 were therefore measured again on the server, with nothing else running, and 10 timed runs per size. The time tables below come in two parts: the sizes up to 2^22 - 1 from that run alone, and the sizes from 2^22 - 1 on from the run with 12 jobs.
 
-| Workload | n | Tango Tree | Red-black tree | Splay tree | Tango rotations | Splay rotations | Tango ÷ red-black |
-|---|--:|--:|--:|--:|--:|--:|--:|
-| `random` | 1,023 | 129.5 | 9.0 | 13.3 | 18.2 | 12.3 | 14.5× |
-| `random` | 65,535 | 261.9 | 15.0 | 22.3 | 39.3 | 21.3 | 17.5× |
-| `random` | 1,048,575 | 358.7 | 19.0 | 28.1 | 56.2 | 27.1 | 18.9× |
-| `sequential` | 1,023 | 32.9 | 9.0 | 4.1 | 3.7 | 3.1 | 3.7× |
-| `sequential` | 65,535 | 39.9 | 15.0 | 4.1 | 5.0 | 3.1 | 2.7× |
-| `sequential` | 1,048,575 | 42.3 | 19.0 | 4.1 | 5.1 | 3.1 | 2.2× |
-| `bitreversal` | 1,023 | 211.0 | 8.7 | 17.6 | 28.5 | 16.6 | 24.3× |
-| `bitreversal` | 65,535 | 443.4 | 14.7 | 29.9 | 63.7 | 28.9 | 30.2× |
-| `bitreversal` | 1,048,575 | 617.2 | 18.7 | 38.0 | 92.7 | 37.0 | 33.1× |
-| `zipf` | 1,023 | 107.5 | 9.1 | 10.1 | 15.3 | 9.1 | 11.9× |
-| `zipf` | 65,535 | 204.5 | 14.9 | 15.4 | 31.2 | 14.4 | 13.7× |
-| `zipf` | 1,048,575 | 270.2 | 18.9 | 18.7 | 43.4 | 17.7 | 14.3× |
+**Node accesses and rotations per search:** "Tango search only" is the part of the Tango Tree's accesses spent descending to the key (`parentSearch` in `searchRecTango`), without the work of the tango operations.
 
-**[TODO: server: add the rows for 16,777,215, 134,217,727 and 1,073,741,823 of each workload.]** The red-black tree never rotates during a search, so it has no rotation column.
+| Workload | n | Tango Tree | Tango search only | Red-black tree | Splay tree | Tango rotations | Splay rotations | Tango ÷ red-black |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| `random` | 1,023 | 129.5 | 17.4 | 9.0 | 13.3 | 18.2 | 12.3 | 14.5× |
+| `random` | 65,535 | 261.9 | 32.4 | 15.0 | 22.3 | 39.3 | 21.3 | 17.5× |
+| `random` | 1,048,575 | 358.7 | 43.4 | 19.0 | 28.1 | 56.2 | 27.1 | 18.9× |
+| `random` | 16,777,215 | 460.5 | 54.9 | 23.0 | 34.0 | 72.8 | 33.0 | 20.0× |
+| `random` | 134,217,727 | 540.5 | 63.8 | 26.0 | 38.3 | 85.7 | 37.3 | 20.8× |
+| `random` | 1,073,741,823 | 623.5 | 73.0 | 29.0 | 42.7 | 99.5 | 41.7 | 21.5× |
+| `sequential` | 1,023 | 32.9 | 6.0 | 9.0 | 4.1 | 3.7 | 3.1 | 3.7× |
+| `sequential` | 65,535 | 39.9 | 6.7 | 15.0 | 4.1 | 5.0 | 3.1 | 2.7× |
+| `sequential` | 1,048,575 | 42.3 | 7.2 | 19.0 | 4.1 | 5.1 | 3.1 | 2.2× |
+| `sequential` | 16,777,215 | 44.7 | 7.5 | 23.0 | 4.1 | 5.3 | 3.1 | 1.9× |
+| `sequential` | 134,217,727 | 46.6 | 7.7 | 26.0 | 4.1 | 5.7 | 3.1 | 1.8× |
+| `sequential` | 1,073,741,823 | 48.6 | 7.9 | 29.0 | 4.1 | 6.2 | 3.1 | 1.7× |
+| `bitreversal` | 1,023 | 211.0 | 29.1 | 8.7 | 17.6 | 28.5 | 16.6 | 24.3× |
+| `bitreversal` | 65,535 | 443.4 | 57.9 | 14.7 | 29.9 | 63.7 | 28.9 | 30.2× |
+| `bitreversal` | 1,048,575 | 617.2 | 79.7 | 18.7 | 38.0 | 92.7 | 37.0 | 33.1× |
+| `bitreversal` | 16,777,215 | 802.5 | 102.5 | 22.7 | 46.0 | 121.7 | 45.0 | 35.4× |
+| `bitreversal` | 134,217,727 | 948.8 | 120.5 | 25.7 | 52.0 | 143.3 | 51.0 | 37.0× |
+| `bitreversal` | 1,073,741,823 | 1,100.5 | 138.8 | 28.7 | 58.0 | 167.9 | 57.0 | 38.4× |
+| `zipf` | 1,023 | 107.5 | 14.8 | 9.1 | 10.1 | 15.3 | 9.1 | 11.9× |
+| `zipf` | 65,535 | 204.5 | 25.8 | 14.9 | 15.4 | 31.2 | 14.4 | 13.7× |
+| `zipf` | 1,048,575 | 270.2 | 33.3 | 18.9 | 18.7 | 43.4 | 17.7 | 14.3× |
+| `zipf` | 16,777,215 | 337.2 | 40.9 | 23.0 | 21.9 | 54.5 | 20.9 | 14.7× |
+| `zipf` | 134,217,727 | 388.5 | 46.6 | 26.0 | 24.3 | 62.9 | 23.3 | 14.9× |
+| `zipf` | 1,073,741,823 | 441.7 | 52.5 | 29.1 | 26.7 | 71.7 | 25.7 | 15.2× |
 
-**[TODO: server: charts of accesses per search for each workload, from `merge_results.py`, copied to `tests/analysis/images/results/`.]**
+The red-black tree never rotates during a search, so it has no rotation column. In the other trees every access is part of the search, so only the Tango Tree has a "search only" column.
+
+The chart below adds accesses and rotations for each tree, as the cost model of [1] does (solid lines), with the accesses alone as dashed lines and the Tango Tree's search accesses as a dotted line:
+
+![Accesses and rotations per search, all workloads](tests/analysis/images/results/server_1.5n/cost_accesses_rotations.png)
+
+The accesses per search of each workload, with all sizes, are in `<workload>_accesses.png` in the same folder.
 
 **Search time per search:** the average of the timed runs. The time per search is used because the number of searches changes with n.
 
+Small sizes, measured alone, with 10 timed runs each:
+
 | Workload | n | Tango Tree | Red-black tree | Splay tree | Tango ÷ red-black |
 |---|--:|--:|--:|--:|--:|
-| `random` | 1,023 | 716 ns | 16 ns | 71 ns | 44.8× |
-| `random` | 65,535 | 1,854 ns | 66 ns | 207 ns | 28.1× |
-| `random` | 1,048,575 | 4,993 ns | 386 ns | 956 ns | 12.9× |
-| `sequential` | 1,023 | 191 ns | 9 ns | 10 ns | 21.2× |
-| `sequential` | 65,535 | 200 ns | 24 ns | 20 ns | 8.3× |
-| `sequential` | 1,048,575 | 217 ns | 55 ns | 31 ns | 3.9× |
-| `bitreversal` | 1,023 | 897 ns | 8 ns | 69 ns | 112.1× |
-| `bitreversal` | 65,535 | 2,409 ns | 59 ns | 325 ns | 40.8× |
-| `bitreversal` | 1,048,575 | 6,112 ns | 378 ns | 1,638 ns | 16.2× |
-| `zipf` | 1,023 | 591 ns | 16 ns | 51 ns | 36.9× |
-| `zipf` | 65,535 | 1,415 ns | 58 ns | 119 ns | 24.4× |
-| `zipf` | 1,048,575 | 2,532 ns | 269 ns | 347 ns | 9.4× |
+| `random` | 1,023 | 584 ns | 12 ns | 52 ns | 48.7× |
+| `random` | 65,535 | 1,213 ns | 44 ns | 122 ns | 27.6× |
+| `random` | 1,048,575 | 2,061 ns | 260 ns | 402 ns | 7.9× |
+| `random` | 4,194,303 | 2,969 ns | 488 ns | 862 ns | 6.1× |
+| `sequential` | 1,023 | 130 ns | 6 ns | 9 ns | 21.7× |
+| `sequential` | 65,535 | 136 ns | 12 ns | 11 ns | 11.3× |
+| `sequential` | 1,048,575 | 138 ns | 39 ns | 20 ns | 3.5× |
+| `sequential` | 4,194,303 | 140 ns | 48 ns | 26 ns | 2.9× |
+| `bitreversal` | 1,023 | 769 ns | 6 ns | 52 ns | 128.2× |
+| `bitreversal` | 65,535 | 1,819 ns | 52 ns | 181 ns | 35.0× |
+| `bitreversal` | 1,048,575 | 3,071 ns | 278 ns | 782 ns | 11.0× |
+| `bitreversal` | 4,194,303 | 4,620 ns | 491 ns | 1,429 ns | 9.4× |
+| `zipf` | 1,023 | 479 ns | 12 ns | 38 ns | 39.9× |
+| `zipf` | 65,535 | 961 ns | 41 ns | 77 ns | 23.4× |
+| `zipf` | 1,048,575 | 1,495 ns | 186 ns | 195 ns | 8.0× |
+| `zipf` | 4,194,303 | 1,951 ns | 341 ns | 352 ns | 5.7× |
 
-On the laptop, the time of the same input changes by up to about 20% between sessions, and 3 runs give only a rough standard deviation, so small differences in this table are not meaningful. **[TODO: server: replace this table with the server times, and add the time charts.]**
+With nothing else running, the runs of the same input differ by at most 1.5 times for the Tango Tree and the splay tree, apart from the splay tree's 9 ns searches at 1,023 keys. The red-black tree still had a few slow runs at 65,535 and 262,143 keys. One run took 223 ns per search on `random` at 262,143 keys, against 92 to 104 ns for the other nine, so the median of that input is 97 ns, against an average of 110 ns. The charts of this run are in [`tests/analysis/images/results/server_1.5n/alone/`](tests/analysis/images/results/server_1.5n/alone/).
+
+![Time per search on random searches, small sizes measured alone](tests/analysis/images/results/server_1.5n/alone/random_time_per_search.png)
+
+Large sizes, measured with 12 jobs at a time:
+
+| Workload | n | Tango Tree | Red-black tree | Splay tree | Tango ÷ red-black | Timed runs |
+|---|--:|--:|--:|--:|--:|--:|
+| `random` | 4,194,303 | 3,998 ns | 599 ns | 1,153 ns | 6.7× | 5 |
+| `random` | 16,777,215 | 5,283 ns | 729 ns | 1,647 ns | 7.2× | 3 |
+| `random` | 67,108,863 | 6,483 ns | 1,061 ns | 2,300 ns | 6.1× | 3 |
+| `random` | 268,435,455 | 8,251 ns | 1,310 ns | 2,796 ns | 6.3× | 1 |
+| `random` | 1,073,741,823 | 9,504 ns | 1,951 ns | 3,508 ns | 4.9× | 1 |
+| `sequential` | 4,194,303 | 153 ns | 53 ns | 27 ns | 2.9× | 5 |
+| `sequential` | 16,777,215 | 156 ns | 68 ns | 29 ns | 2.3× | 3 |
+| `sequential` | 67,108,863 | 158 ns | 84 ns | 29 ns | 1.9× | 3 |
+| `sequential` | 268,435,455 | 162 ns | 100 ns | 28 ns | 1.6× | 1 |
+| `sequential` | 1,073,741,823 | 173 ns | 111 ns | 28 ns | 1.6× | 1 |
+| `bitreversal` | 4,194,303 | 5,986 ns | 568 ns | 1,872 ns | 10.5× | 5 |
+| `bitreversal` | 16,777,215 | 8,011 ns | 717 ns | 2,693 ns | 11.2× | 3 |
+| `bitreversal` | 67,108,863 | 9,967 ns | 890 ns | 3,516 ns | 11.2× | 3 |
+| `bitreversal` | 268,435,455 | 12,551 ns | 1,754 ns | 4,183 ns | 7.2× | 1 |
+| `bitreversal` | 1,073,741,823 | 15,894 ns | 1,526 ns | 5,417 ns | 10.4× | 1 |
+| `zipf` | 4,194,303 | 2,603 ns | 478 ns | 495 ns | 5.4× | 5 |
+| `zipf` | 16,777,215 | 3,282 ns | 683 ns | 725 ns | 4.8× | 3 |
+| `zipf` | 67,108,863 | 3,829 ns | 886 ns | 921 ns | 4.3× | 3 |
+| `zipf` | 268,435,455 | 4,930 ns | 1,158 ns | 1,229 ns | 4.3× | 1 |
+| `zipf` | 1,073,741,823 | 5,498 ns | 1,505 ns | 1,495 ns | 3.7× | 1 |
+
+Sharing the machine with 11 other jobs makes every search slower. At 4,194,303 keys, which both runs measured, the times measured alone are 0.71 to 0.86 of the times with 12 jobs on `random`, `bitreversal` and `zipf`, and 0.91 to 0.96 on `sequential`. The Tango Tree slows down a little more than the red-black tree, so the Tango ÷ red-black column is about 10% higher with 12 jobs (6.7× against 6.1× on `random`). Times from the two parts of the table should not be compared directly; the ratios within each part can be. From 2^28 - 1 on there is a single timed run per size, so its times are only indicative. For example, the red-black tree's 1,754 ns on `bitreversal` at 268,435,455 keys is higher than its 1,526 ns at 1,073,741,823, which cannot be a real trend. The charts `<workload>_time_per_search.png` in the same folder show all the sizes, with the standard deviation as a shaded area.
+
+![Time per search on random searches](tests/analysis/images/results/server_1.5n/random_time_per_search.png)
 
 **Build time:** the time to build each tree, on the `random` workload. It is not part of any search time.
 
 | n | Tango Tree | Red-black tree | Splay tree |
 |--:|--:|--:|--:|
-| 65,535 | 1.2 ms | 15 ms | 1.3 ms |
-| 1,048,575 | 26 ms | 333 ms | 30 ms |
+| 4,194,303 | 25 ms | 924 ms | 98 ms |
+| 16,777,215 | 166 ms | 4.0 s | 374 ms |
+| 134,217,727 | 1.1 s | 38.7 s | 2.9 s |
+| 1,073,741,823 | 8.2 s | 6.7 min | 21.9 s |
 
-**[TODO: server: add 16,777,215, 134,217,727 and 1,073,741,823.]** Inserting keys in decreasing order into the splay tree takes O(1) per key, since each new key becomes the root.
+Inserting keys in decreasing order into the splay tree takes O(1) per key, since each new key becomes the root. The Tango Tree is built directly, without insertions, and the red-black tree pays O(lg n) per insertion.
 
-**Growth with n, on `random`:** each search changes a number of preferred paths that grows with lg n, and each change costs O(lg lg n) accesses, so the Tango Tree's accesses per search should grow like lg n · lg lg n:
+**Growth with n, on `random`:** each search changes a number of preferred paths that grows with lg n, and each change costs O(lg lg n) accesses, so the Tango Tree's accesses per search should grow like lg n · lg lg n. The descent to the key crosses one auxiliary tree more than the number of tangos, and each auxiliary tree has a height of about lg lg n, so the search accesses alone should be close to (tangos + 1) · lg lg n:
 
-| n | lg n | lg lg n | Tango Tree accesses | Tangos per search | Accesses per tango | Accesses ÷ (lg n · lg lg n) |
-|--:|--:|--:|--:|--:|--:|--:|
-| 1,023 | 10.0 | 3.32 | 129.5 | 4.15 | 31.2 | 3.90 |
-| 4,095 | 12.0 | 3.58 | 172.1 | 5.19 | 33.2 | 4.00 |
-| 16,383 | 14.0 | 3.81 | 216.3 | 6.19 | 35.0 | 4.06 |
-| 65,535 | 16.0 | 4.00 | 261.9 | 7.16 | 36.6 | 4.09 |
-| 262,143 | 18.0 | 4.17 | 309.5 | 8.16 | 37.9 | 4.12 |
-| 1,048,575 | 20.0 | 4.32 | 358.7 | 9.16 | 39.1 | 4.15 |
+| n | lg n | lg lg n | Tango Tree accesses | Tangos per search | Accesses per tango | Accesses ÷ (lg n · lg lg n) | Search accesses | Search ÷ ((tangos + 1) · lg lg n) |
+|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| 1,023 | 10.0 | 3.32 | 129.5 | 4.15 | 31.2 | 3.90 | 17.4 | 1.02 |
+| 4,095 | 12.0 | 3.58 | 172.1 | 5.19 | 33.2 | 4.00 | 22.3 | 1.01 |
+| 16,383 | 14.0 | 3.81 | 216.3 | 6.19 | 35.0 | 4.06 | 27.3 | 1.00 |
+| 65,535 | 16.0 | 4.00 | 261.9 | 7.16 | 36.6 | 4.09 | 32.4 | 0.99 |
+| 262,143 | 18.0 | 4.17 | 309.5 | 8.16 | 37.9 | 4.12 | 37.8 | 0.99 |
+| 1,048,575 | 20.0 | 4.32 | 358.7 | 9.16 | 39.1 | 4.15 | 43.4 | 0.99 |
+| 4,194,303 | 22.0 | 4.46 | 408.9 | 10.16 | 40.2 | 4.17 | 49.1 | 0.99 |
+| 16,777,215 | 24.0 | 4.58 | 460.5 | 11.16 | 41.3 | 4.19 | 54.9 | 0.98 |
+| 33,554,431 | 25.0 | 4.64 | 486.8 | 11.66 | 41.7 | 4.19 | 57.8 | 0.98 |
+| 67,108,863 | 26.0 | 4.70 | 513.5 | 12.16 | 42.2 | 4.20 | 60.8 | 0.98 |
+| 134,217,727 | 27.0 | 4.75 | 540.5 | 12.66 | 42.7 | 4.21 | 63.8 | 0.98 |
+| 268,435,455 | 28.0 | 4.81 | 567.8 | 13.16 | 43.1 | 4.22 | 66.9 | 0.98 |
+| 536,870,911 | 29.0 | 4.86 | 595.5 | 13.66 | 43.6 | 4.23 | 69.9 | 0.98 |
+| 1,073,741,823 | 30.0 | 4.91 | 623.5 | 14.16 | 44.0 | 4.24 | 73.0 | 0.98 |
 
-**[TODO: server: add the rows up to 1,073,741,823.]** The number of tangos per search grows by 0.5 for each extra level of the tree (about lg n / 2), and each tango costs about 9 · lg lg n accesses (31.2 / 3.32 = 9.4 at 2^10 - 1, 39.1 / 4.32 = 9.1 at 2^20 - 1).
+The number of tangos per search grows by 0.5 for each extra level of the tree (about lg n / 2), and each tango costs about 9 · lg lg n accesses (31.2 / 3.32 = 9.4 at 2^10 - 1, 44.0 / 4.91 = 9.0 at 2^30 - 1). The ratio to lg n · lg lg n stays between 3.90 and 4.24 over the whole range, from a thousand to a billion keys. The search accesses alone match (tangos + 1) · lg lg n within 2% at every size, and the same holds on `bitreversal` (0.99 to 1.01) and `zipf` (1.03 to 1.04). So only about 12% of the Tango Tree's accesses find the key; the other 88% maintain the preferred paths.
 
-**Sequential steady state:** with m = 1.5n, the scan makes one full pass and half of a second one. A single run with m = 10n measures the cost once the passes repeat:
+**Sequential steady state:** with m = 1.5n, the scan makes one full pass and half of a second one. A single run with m = 10n, on a laptop (the counts do not depend on the machine), measures the cost once the passes repeat:
 
 | n | Tango Tree accesses | Tango ÷ lg lg n | Red-black tree accesses | Splay tree accesses + rotations |
 |--:|--:|--:|--:|--:|
@@ -291,15 +356,17 @@ On the laptop, the time of the same input changes by up to about 20% between ses
 | 262,143 | 44.5 | 10.66 | 17.0 | 5.89 + 4.89 |
 | 1,048,575 | 45.6 | 10.55 | 19.0 | 5.89 + 4.89 |
 
-The number of searches decides which regime is measured. The splay tree starts in the best shape for the scan, so its first pass costs 2 accesses and 1 rotation per search. When the scan starts over, the tree has become a path leaning to the left, and every later pass costs 6.32 accesses and 5.32 rotations per search, whatever the starting tree: with m = 10n, one cheap pass and nine of these give the 5.89 + 4.89 in the table, and with m = 1.5n, one cheap pass and half of another give 4.1 + 3.1. The number of searches also explains the earlier server run: with 100,000 searches and the splay tree built in shuffled order, the sizes from 2^17 - 1 on measured only part of the first pass, which is why its count dropped to 4.4 (with n = 262,143 it made 4.36 accesses per search with m ≤ n, and 6.10 with m = 300,000). The Tango Tree's first pass is cheaper than its steady state, because its auxiliary trees start with one node each.
+The number of searches decides which regime is measured. The splay tree starts in the best shape for the scan, so its first pass costs 2 accesses and 1 rotation per search. When the scan starts over, the tree has become a path leaning to the left, and every later pass costs 6.32 accesses and 5.32 rotations per search, whatever the starting tree: with m = 10n, one cheap pass and nine of these give the 5.89 + 4.89 in the table, and with m = 1.5n, one cheap pass and half of another give 4.1 + 3.1. The number of searches also explains the earlier server run: with 100,000 searches and the splay tree built in shuffled order, the sizes from 2^17 - 1 on measured only part of the first pass, which is why its count dropped to 4.4 (with n = 262,143 it made 4.36 accesses per search with m ≤ n, and 6.10 with m = 300,000). The Tango Tree's first pass is cheaper than its steady state, because its auxiliary trees start with one node each. With m = 1.5n, its accesses stay at about 9.8 to 9.9 · lg lg n up to 2^30 - 1.
 
 **What the measurements show:**
 
 * **The red-black tree visits k - 1 nodes per search in every workload,** because it is a perfect tree that its searches never change. Its four charts are the same.
-* **On `random`, `bitreversal` and `zipf`, the Tango Tree's access gap keeps growing:** from 14.5 to 18.9 times the red-black tree on `random` between 2^10 - 1 and 2^20 - 1. The splay tree stays within a small constant of the red-black tree: 1.5 times its accesses on `random`, 2.0 on `bitreversal`, and about the same on `zipf`, where repeated keys help it. **[TODO: server: check that the gaps keep growing up to 2^30 - 1.]**
-* **With m ≥ n, `bitreversal` no longer flattens out.** With 100,000 searches, the earlier run reached only the top 17 levels of the reference tree, so its Tango count stayed at 531.2 from 262,143 keys on. Now it keeps growing: 617.2 at 1,048,575 keys.
-* **On `sequential`, the counts follow the theory.** The Tango Tree makes exactly one tango per search, and its accesses stay at about 10.7 · lg lg n; the red-black tree's grow like lg n; the splay tree's stay constant, at 6.32 accesses and 5.32 rotations per search in each pass after the first. The Tango Tree grows more slowly than the red-black tree, but from a much higher start: 10.7 · lg lg n only falls below lg n - 1 at about n = 2^65.
-* **With all trees built in key order, the order of the times matches the counts.** The Tango Tree was the slowest tree in every workload and size, and the splay tree was the fastest on `sequential`. On `sequential` at 1,048,575 keys, the Tango Tree took 217 ns per search, against 55 ns for the red-black tree and 31 ns for the splay tree. The earlier server run found the Tango Tree faster on large sequential scans; that came from the shuffled insertion of the other trees, whose nodes were scattered in memory, and from the searches reaching only the first 100,000 keys. **[TODO: server: check whether cache effects at large n change the order of the times.]**
+* **On `random`, `bitreversal` and `zipf`, the Tango Tree's access gap keeps growing up to 2^30 - 1:** from 14.5 to 21.5 times the red-black tree on `random`, from 24.3 to 38.4 on `bitreversal`, and from 11.9 to 15.2 on `zipf`. The splay tree stays within a small constant of the red-black tree: 1.5 times its accesses on `random`, 2.0 on `bitreversal`, and 0.9 on `zipf`, where repeated keys help it.
+* **With m ≥ n, `bitreversal` no longer flattens out.** With 100,000 searches, the earlier run reached only the top 17 levels of the reference tree, so its Tango count stayed at 531.2 from 262,143 keys on. Now it keeps growing, up to 1,100.5 at 2^30 - 1.
+* **On `sequential`, the counts follow the theory.** The Tango Tree makes exactly one tango per search at every size, and its accesses stay at about 10.7 · lg lg n in the steady state; the red-black tree's grow like lg n; the splay tree's stay constant, at 6.32 accesses and 5.32 rotations per search in each pass after the first. The Tango Tree grows more slowly than the red-black tree, but from a much higher start: its gap falls from 3.7 to 1.7 times the red-black tree between 2^10 - 1 and 2^30 - 1, and 10.7 · lg lg n only falls below lg n - 1 at about n = 2^65.
+* **Finding the key is cheap; maintaining the preferred paths is not.** The Tango Tree's search accesses alone are (tangos + 1) · lg lg n, as the theory predicts. On `sequential` they are fewer than the red-black tree's at every size (7.9 against 29.0 at 2^30 - 1) and about the same as the splay tree's accesses and rotations (7.2). Everything else, about 85% of the accesses, is the work of the tango operations: the predecessor and successor searches, splits and joins. On `random` and `bitreversal`, even the search alone visits more nodes than the red-black tree, since about lg n / 2 tangos times lg lg n is more than lg n.
+* **The Tango Tree was the slowest tree in every workload and size,** with all trees built in key order, in both parts of the time measurements. The splay tree was the fastest on `sequential`, and the red-black and splay trees took about the same time on `zipf` at 2^30 - 1. The earlier server run found the Tango Tree faster on large sequential scans; that came from the shuffled insertion of the other trees, whose nodes were scattered in memory, and from the searches reaching only the first 100,000 keys.
+* **The time gap shrinks while the access gap grows.** On `random`, measured alone, the Tango Tree took 48.7 times the red-black tree's time at 1,023 keys and 6.1 times at 4,194,303, while its access ratio grew from 14.5 to 19.5. With 12 jobs, at 2^30 - 1, it made 21.5 times the red-black tree's accesses but took only 4.9 times its time; on `sequential`, 1.7 times the accesses and 1.6 times the time. Counting accesses treats every access as costing the same, but the time depends mostly on how many of them miss the CPU cache. Most of the Tango Tree's extra accesses go back to the same few nodes in one search: the predecessor, successor, splits and joins of one tango all walk down the same auxiliary tree, whose nodes are still in the cache. A red-black tree search visits different nodes, and in a large tree the nodes near the bottom are rarely in the cache. As n grows, the cache misses, which all trees pay, take a larger share of the time, and the Tango Tree's extra in-cache work a smaller one. The Tango Tree's nodes are also kept in one array of 32-byte nodes, while the other trees allocate each node on its own, which helps it a little more. The gap still never closes.
 
 ### Overhead
 
@@ -320,7 +387,7 @@ The peak memory includes the benchmark's list of keys, about 4 bytes per key. Th
 Al-Adhami and Chheda [1] compare tango trees, multi-splay trees, and splay trees by counting unit-cost binary search tree operations. That work uses m = 25n searches, so every key is searched 25 times, while this analysis uses m = 1.5n (and m = 10n for one `sequential` run). The results agree on the points both studies cover:
 
 * The Tango Tree was never the best structure, and the splay tree outperformed it on every tested sequence.
-* The Tango Tree's cost per preferred path change grows with lg lg n. Here it shows on random searches, where each tango costs about 9 · lg lg n accesses and the accesses per search stay between 3.90 and 4.15 · lg n · lg lg n from 2^10 - 1 to 2^20 - 1 keys **[TODO: server: range up to 2^30 - 1]**, and on sequential scans, where the accesses per search stay at about 10.7 · lg lg n.
+* The Tango Tree's cost per preferred path change grows with lg lg n. Here it shows on random searches, where each tango costs about 9 · lg lg n accesses and the accesses per search stay between 3.90 and 4.24 · lg n · lg lg n from 2^10 - 1 to 2^30 - 1 keys, and on sequential scans, where the accesses per search stay at about 10.7 · lg lg n.
 
 The absolute numbers are not directly comparable: that work adds pointer follows and rotations into one cost, with fixed charges for some steps, while this one counts node accesses and rotations separately. Its result for sequential access, a total cost of Θ(n lg lg n), matches the run with m = 10n, where the Tango Tree's accesses per search stay between 10.55 and 10.88 · lg lg n. It does not test a standalone red-black tree or measure real time, which this analysis adds. This analysis does not include multi-splay trees or their working-set and unified-property sequences.
 
@@ -350,10 +417,10 @@ Both implementations reach the same conclusions: the Tango Tree's cost grows wit
 
 ### Conclusions
 
-* The Tango Tree visited more nodes than the red-black tree in every test, up to 1,048,575 keys **[TODO: server: up to 1,073,741,823]**. With all trees built in key order, it was also the slowest tree in every test. The earlier finding that it was faster on large sequential scans came from the memory layout of the other trees and from searching only the first 100,000 keys.
+* The Tango Tree visited more nodes than the red-black tree in every test, up to 1,073,741,823 keys. With all trees built in key order, it was also the slowest tree in every test, although the time gap shrinks as n grows (on `random`, from 6.7 times the red-black tree at 2^22 - 1 to 4.9 times at 2^30 - 1), because its extra accesses mostly hit the CPU cache. The earlier finding that it was faster on large sequential scans came from the memory layout of the other trees and from searching only the first 100,000 keys.
 * Restructuring bottom-up, from the deepest auxiliary tree to the root, reduced the Tango Tree's node accesses by 8% to 30% in earlier measurements, with the largest savings on the patterns that change the most preferred paths. Passing the parent found by the search to the tango step, instead of searching for it again, removed another 5.5% to 9.3%, and returning the node found by the recursion, instead of searching the root auxiliary tree again, another 2% to 6%. None of these changes alters the other conclusions.
 * The implementation is not the cause. The number of tango operations matched an independent simulation of the reference tree exactly, every auxiliary tree stayed within its height limit, and fixing the small inefficiencies we found changed the time by only 1% to 16%.
-* On random searches, the Tango Tree's accesses per search grow like lg n · lg lg n, with a ratio between 3.90 and 4.15 from 2^10 - 1 to 2^20 - 1 keys **[TODO: server: range up to 2^30 - 1]**: about lg n / 2 tangos per search, each costing about 9 · lg lg n accesses. This is the behavior the theory predicts, but the constant factor decides the result at any practical size.
+* On random searches, the Tango Tree's accesses per search grow like lg n · lg lg n, with a ratio between 3.90 and 4.24 from 2^10 - 1 to 2^30 - 1 keys: about lg n / 2 tangos per search, each costing about 9 · lg lg n accesses. Only about 12% of these accesses find the key, (tangos + 1) · lg lg n of them; the rest maintain the preferred paths. This is the behavior the theory predicts, but the constant factor decides the result at any practical size.
 * On sequential scans, the measurements match the theory for all three trees: one tango per search and about 10.7 · lg lg n accesses for the Tango Tree, lg n - 1 for the red-black tree, and a constant 6.32 accesses and 5.32 rotations for the splay tree in each pass after the first. The Tango Tree grows more slowly than the red-black tree, but would only catch up at about 2^65 keys, and it never approaches the splay tree.
 
 The value of the Tango Tree is its theoretical guarantee, not its practical speed. The measurements support that guarantee: the cost of one preferred path change grows like lg lg n, up to 2^30 - 1 keys.
